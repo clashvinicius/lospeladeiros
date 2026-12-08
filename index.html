@@ -13980,6 +13980,27 @@ function seasonRecalcular(noites, fases, confirmadas, cfg) {
   return { jogadores: J, porNoite, snapshots, bonusMapa: bm };
 }
 
+// Ícone da liga (mesmos do Sistema de Ligas do app)
+function seasonLigaIcone(nome) {
+  const i = (typeof LIGA_INFO !== 'undefined') ? LIGA_INFO[String(nome).toUpperCase()] : null;
+  return i ? i.icon : '';
+}
+
+// Liga REAL (a mesma que o app mostra no ranking e nos perfis) que o jogador tinha no INÍCIO de uma noite.
+// Retorna o índice em cfg.ligas (ou -1). Se o jogador tem estatística manual (statsOverride), o app mostra a liga
+// dessa estatística (não soma as partidas novas), então usamos ela como está. Sem estatística manual, tira da soma
+// de hoje as noites registradas desta data em diante.
+function seasonLigaRealAntesNoite(pl, n, noites, cfg) {
+  const ov = pl.statsOverride;
+  let w = ov ? ov.wins : (pl.wins || 0), e = ov ? ov.draws : (pl.draws || 0), m = ov ? ov.matches : (pl.matches || 0);
+  if (!ov) {
+    noites.forEach(x => { if (x.data >= n.data && x.jogadores[pl.id]) { const y = x.jogadores[pl.id]; w -= y.v; e -= y.e; m -= (y.v + y.e + (y.d || 0)); } });
+  }
+  w = Math.max(0, w); e = Math.max(0, e); m = Math.max(0, m);
+  const tier = getPlayerTier({ wins: w, draws: e, matches: m }, null);
+  return cfg.ligas.findIndex(l => String(l.nome).toUpperCase() === tier.label);
+}
+
 // Mapa { 'AAAA-MM-DD': { idJogador: bônus } } do bônus de presença de cada noite (liga da noite)
 function seasonBonusMapa(pid, noites, cfg) {
   const base = seasonNoitesGeral(noites, cfg);
@@ -13995,14 +14016,8 @@ function seasonBonusMapa(pid, noites, cfg) {
         const a = n.jogadores[pl.id]; if (!a) return;
         const jogos = a.v + a.e + (a.d || 0), campo = 3 * a.v + a.e;
         if (!(jogos >= cfg.minPartidasNoite && campo >= cfg.minPontosNoite)) return;
-        // estatísticas do jogador ANTES desta noite = totais de hoje menos as noites registradas desta data em diante
-        const ov = pl.statsOverride;
-        let w = ov ? ov.wins : (pl.wins || 0), e = ov ? ov.draws : (pl.draws || 0), m = ov ? ov.matches : (pl.matches || 0);
-        noites.forEach(x => { if (x.data >= n.data && x.jogadores[pl.id]) { const y = x.jogadores[pl.id]; w -= y.v; e -= y.e; m -= (y.v + y.e + (y.d || 0)); } });
-        w = Math.max(0, w); e = Math.max(0, e); m = Math.max(0, m);
-        const tier = getPlayerTier({ wins: w, draws: e, matches: m }, null);
-        const liga = cfg.ligas.find(l => String(l.nome).toUpperCase() === tier.label);
-        if (liga) dia[pl.id] = liga.bonus;
+        const k = seasonLigaRealAntesNoite(pl, n, noites, cfg);
+        if (k >= 0) dia[pl.id] = cfg.ligas[k].bonus;
       });
       bm[n.data] = dia;
     });
@@ -14446,6 +14461,15 @@ function openSeasonProfile(id) {
     const noitesG = seasonNoitesGeral(noites, cfg);
     const rec = seasonRecalcular(noitesG, cfg.fases, confirmadas, cfg);
     const r = rec.jogadores[id] || { campo: 0, bonus: 0, premios: 0, jogos: 0, v: 0, e: 0, gols: 0 };
+    // Fase piloto: o bônus de cada noite vale pela liga REAL que o jogador tinha naquela data (igual ao ranking),
+    // não pela simulação "todo mundo começa em Novato". Ajusta a lista, o gráfico e o total do bônus.
+    noitesG.forEach((n, ni) => {
+      const o = rec.porNoite[ni] && rec.porNoite[ni][id];
+      if (!o || !cfg.fases.some(f => f.piloto && seasonNaFase(n, f))) return;
+      const k = seasonLigaRealAntesNoite(p, n, noites, cfg);
+      if (k >= 0) { o.liga = k; o.bonus = o.ganha ? cfg.ligas[k].bonus : 0; }
+    });
+    if (rec.jogadores[id]) r.bonus = rec.porNoite.reduce((a, l) => a + ((l[id] && l[id].bonus) || 0), 0);
     const cp = seasonFaseAtualIdx(cfg, hoje), dcp = seasonDadosFase(cp);
     const kAtual = dcp.melhor[id] || 0;
     const tot = x => x.campo + x.premios;
@@ -14522,7 +14546,7 @@ function openSeasonProfile(id) {
         <span style="color:var(--text3);">${o ? o.campo : '·'}</span>
         ${o ? `<div style="width:100%;height:${Math.round(o.bonus / mx * 50)}px;background:#fbbf24;opacity:.4;border-radius:3px 3px 0 0;"></div><div style="width:100%;height:${Math.max(2, Math.round(o.campo / mx * 50))}px;background:#fbbf24;"></div>` : '<div style="width:100%;height:2px;background:var(--border);"></div>'}
         <span style="color:var(--text3);margin-top:2px;">${seasonFmtData(noitesG[ni].data)}</span></div>`).join('');
-    const grafico = noitesG.length ? `<div style="background:var(--card2);border:1px solid var(--border);border-radius:12px;padding:10px;margin:8px 0;"><div style="font-size:11px;color:var(--text3);margin-bottom:6px;">Pontos por quarta (barra clara: bônus)</div><div style="display:flex;gap:4px;align-items:flex-end;overflow-x:auto;padding-bottom:2px;">${barras}</div>${jogadas.length ? `<div style="font-size:12px;color:var(--text3);margin-top:6px;">Melhor noite: ${Math.max(...jogadas.map(o => o.campo))} pontos · média por noite jogada: ${(r.campo / jogadas.length).toFixed(1).replace('.', ',')}</div>` : ''}</div>` : '';
+    const grafico = noitesG.length ? `<div style="background:var(--card2);border:1px solid var(--border);border-radius:12px;padding:10px;margin:8px 0;"><div style="font-size:11px;color:var(--text3);margin-bottom:6px;">Pontos por noite (barra clara: bônus)</div><div style="display:flex;gap:4px;align-items:flex-end;overflow-x:auto;padding-bottom:2px;">${barras}</div>${jogadas.length ? `<div style="font-size:12px;color:var(--text3);margin-top:6px;">Melhor noite: ${Math.max(...jogadas.map(o => o.campo))} pontos · média por noite jogada: ${(r.campo / jogadas.length).toFixed(1).replace('.', ',')}</div>` : ''}</div>` : '';
 
 
     // histórico do bônus de presença (transparência: data, liga naquele dia e pontos recebidos)
@@ -14531,13 +14555,16 @@ function openSeasonProfile(id) {
       const motivo = o.ganha ? '' : `<div style="font-size:11px;color:var(--text3);">sem bônus: ${o.jogos} partida${o.jogos === 1 ? '' : 's'} e ${o.campo} ponto${o.campo === 1 ? '' : 's'} (mínimo ${cfg.minPartidasNoite} partidas e ${cfg.minPontosNoite} ponto${cfg.minPontosNoite === 1 ? '' : 's'})</div>`;
       return `<div style="display:flex;align-items:center;gap:8px;padding:6px 0;border-top:1px solid var(--border);font-size:13px;">
         <div style="width:46px;color:var(--text3);">${seasonFmtData(x.n.data)}</div>
-        <div style="flex:1;min-width:0;"><span style="background:rgba(251,191,36,0.15);color:#fbbf24;font-size:11px;padding:1px 7px;border-radius:6px;">Liga ${seasonEsc(lg)}</span>${motivo}</div>
+        <div style="flex:1;min-width:0;"><span style="background:rgba(251,191,36,0.15);color:#fbbf24;font-size:11px;padding:1px 7px;border-radius:6px;">${seasonLigaIcone(lg)} Liga ${seasonEsc(lg)}</span>${motivo}</div>
         <b style="color:${o.ganha ? '#fbbf24' : 'var(--text3)'};">+${nf(o.bonus)}</b></div>`;
     }).join('');
+    // liga ATUAL: na fase piloto é a liga real do app; com a temporada valendo, é a liga da geral
+    const nomeLigaAtual = cfg.valePremio ? cfg.ligas[seasonLigaDe(r, cfg)].nome : (() => { const t = getPlayerTier(p); return t.label.charAt(0) + t.label.slice(1).toLowerCase(); })();
     const bonusHist = `<div style="background:var(--card2);border:1px solid var(--border);border-radius:12px;padding:10px;margin:8px 0;">
-      <div style="display:flex;align-items:center;gap:8px;margin-bottom:4px;"><b style="flex:1;color:var(--text);font-size:14px;">🎁 Bônus de presença</b><b style="color:#fbbf24;font-size:16px;">+${nf(r.bonus)}</b></div>
-      <div style="font-size:11px;color:var(--text3);margin-bottom:4px;">Cada quarta jogada rende o bônus da liga em que o jogador estava <b>no início daquela noite</b>. Vale só dentro da fase, para ajudar a alcançar um degrau maior.</div>
-      ${histLinhas ? `<div style="max-height:220px;overflow-y:auto;">${histLinhas}</div>` : '<div style="font-size:12px;color:var(--text3);padding:6px 0;">Nenhuma quarta jogada ainda.</div>'}</div>`;
+      <div style="display:flex;align-items:center;gap:8px;margin-bottom:4px;flex-wrap:wrap;"><b style="flex:1;color:var(--text);font-size:14px;">🎁 Bônus de presença</b><b style="color:#fbbf24;font-size:16px;">+${nf(r.bonus)}</b></div>
+      <div style="display:flex;align-items:center;gap:6px;margin-bottom:6px;font-size:12px;color:var(--text3);">Liga ${cfg.valePremio ? 'geral' : ''} atual: <span style="background:rgba(251,191,36,0.15);color:#fbbf24;font-size:12px;font-weight:800;padding:2px 9px;border-radius:8px;">${seasonLigaIcone(nomeLigaAtual)} ${seasonEsc(nomeLigaAtual)}</span></div>
+      <div style="font-size:11px;color:var(--text3);margin-bottom:4px;">Cada noite jogada rende o bônus da liga em que o jogador estava <b>no início daquela noite</b>. Vale só dentro da fase, para ajudar a alcançar um degrau maior.</div>
+      ${histLinhas ? `<div style="max-height:220px;overflow-y:auto;">${histLinhas}</div>` : '<div style="font-size:12px;color:var(--text3);padding:6px 0;">Nenhuma noite jogada ainda.</div>'}</div>`;
 
     // aproveitamento: de onde vem a porcentagem (V, E, D e jogos), por fase e na temporada
     const aprLinha = (nome, x) => {
