@@ -1,2 +1,8 @@
 # Local Netlify folder
 .netlify
+
+# Segredos — NUNCA subir
+.env
+.env.*
+*.json.key
+*-firebase-adminsdk-*.json
