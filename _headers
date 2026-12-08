@@ -1,0 +1,11 @@
+/manifest.json
+  Cache-Control: public, max-age=86400
+
+/logo.png
+  Cache-Control: public, max-age=604800
+
+/sw.js
+  Cache-Control: public, max-age=0, must-revalidate
+
+/indext.html
+  Cache-Control: public, max-age=0, must-revalidate
