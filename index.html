@@ -5235,7 +5235,7 @@ function getLocalDateKey(d) {
   return `${y}-${m}-${day}`;
 }
 
-// Mantém apenas o registro mais recente por pelada (usado pelo ranking "Última Quarta"):
+// Mantém apenas o registro mais recente por pelada (usado pelo ranking "Última Noite"):
 // compara as datas EMBUTIDAS NAS PRÓPRIAS CHAVES entre si (a maior delas vence) e remove
 // todas as outras. NÃO compara contra a data de hoje — isso é de propósito: se "hoje" não
 // tiver partida nenhuma ainda, a chave de uma data anterior (ex: última quarta-feira) deve
@@ -5444,7 +5444,7 @@ document.querySelectorAll('#page-ranking .tab-content').forEach(el => el.addEven
 window.addEventListener('scroll', rkScrollHintAtualizar, { passive: true });
 setInterval(rkScrollHintAtualizar, 700);
 
-// Janelinha com os critérios de desempate (Ranking Geral e Última Quarta)
+// Janelinha com os critérios de desempate (Ranking Geral e Última Noite)
 function openRkCriterios() {
   const itens = [
     ['Pontos', 'vitória vale 3 pontos e empate vale 1.'],
@@ -5457,7 +5457,7 @@ function openRkCriterios() {
   const el = document.getElementById('rk-criterios-body');
   if (!el) return;
   el.innerHTML = `<h2 style="margin-bottom:6px;">ℹ️ Critérios de desempate</h2>
-    <p style="font-size:12px;color:var(--text3);line-height:1.45;margin:0 0 12px;">Quando dois ou mais jogadores têm a mesma pontuação, a posição é definida nesta ordem. Vale para o Ranking Geral e para a Última Quarta.</p>
+    <p style="font-size:12px;color:var(--text3);line-height:1.45;margin:0 0 12px;">Quando dois ou mais jogadores têm a mesma pontuação, a posição é definida nesta ordem. Vale para o Ranking Geral e para a Última Noite.</p>
     ${itens.map((x, i) => `<div style="display:flex;gap:10px;align-items:flex-start;padding:8px 0;border-top:1px solid var(--border2);">
       <div style="flex:0 0 26px;height:26px;border-radius:50%;background:rgba(251,191,36,0.15);border:1px solid rgba(251,191,36,0.5);color:#fbbf24;font-weight:900;font-size:12px;display:flex;align-items:center;justify-content:center;">${i + 1}º</div>
       <div style="font-size:13px;line-height:1.4;"><strong>${x[0]}</strong> <span style="color:var(--text3);">— ${x[1]}</span></div></div>`).join('')}
@@ -7966,7 +7966,7 @@ if (savedState) {
       await fbLoadPresencaOverride(id);
       presencaOverrideAttachListener(id);
 
-      // 🟢 RANKING "ÚLTIMA QUARTA" — sincroniza a partida mais recente entre aparelhos
+      // 🟢 RANKING "ÚLTIMA NOITE" — sincroniza a partida mais recente entre aparelhos
       await fbLoadNightStats(id);
       nightStatsAttachListener(id);
 
@@ -13105,7 +13105,7 @@ function selectColor(c) {
 function confirmClearMatch() {
   showAlert('Limpar Lista', 'Tem certeza que deseja limpar todos os dados da partida?', () => {
     // OBS: "Limpar Lista" zera apenas a partida em andamento (fila, placar, times).
-    // Não apaga night_stats_* — isso é o ranking da "Última Quarta", que deve
+    // Não apaga night_stats_* — isso é o ranking da "Última Noite", que deve
     // continuar existindo mesmo se a partida atual for descartada/recomeçada.
 
     // 🔗 Antes de zerar, guarda quem estava na Ordem de Chegada pra desfazer o
@@ -13224,7 +13224,7 @@ function undoLastMatch() {
       savePlayers(snap.players);
       saveMatches(snap.matches);
 
-      // Restaura as stats da noite (Última Quarta)
+      // Restaura as stats da noite (Última Noite)
       if (snap.nightStatsKey) {
         localStorage.setItem(snap.nightStatsKey, JSON.stringify(snap.nightStats || {}));
         if (typeof fbSaveNightStats === 'function' && pid) {
@@ -13554,7 +13554,7 @@ function statSection(title, sorted, statFn, key) {
 // ============================================================
 // RANKING PAGE
 // ============================================================
-const PERIODS = [{id:'6months',label:'Ranking Geral'},{id:'night',label:'Última Quarta'}];
+const PERIODS = [{id:'6months',label:'Ranking Geral'},{id:'night',label:'Última Noite'}];
 let rankingPeriod = '6months';
 let rankingTab = 'linha';
 let habilidadeSubTab = 'linha'; // sub-filtro dentro da aba ⭐ DESEMPENHO: 'linha' ou 'goleiros'
@@ -13587,7 +13587,7 @@ function limparFiltroLigaRanking() {
 }
 
 // Conta quantos jogadores estão em cada liga, com base no ranking do período ativo
-// (Ranking Geral ou Última Quarta) — usado no dropdown de filtro e no modal Sistema de Ligas
+// (Ranking Geral ou Última Noite) — usado no dropdown de filtro e no modal Sistema de Ligas
 function contarJogadoresPorLiga(period, tab) {
   const counts = {};
   Object.keys(LIGA_INFO).forEach(l => counts[l] = 0);
@@ -13647,7 +13647,7 @@ function abrirModalLigas() {
 
 function renderRanking() {
   const bar = document.getElementById('period-bar');
-  // Botão de zerar a noite só aparece quando o período ativo é "Última Quarta"
+  // Botão de zerar a noite só aparece quando o período ativo é "Última Noite"
   const nightResetBtn = rankingPeriod === 'night'
     ? `<button class="period-pill admin-only" onclick="clearNightRanking()" style="color:#f59e0b;border-color:rgba(245,158,11,0.35);">🌙 Zerar</button>`
     : '';
@@ -13726,7 +13726,7 @@ document.addEventListener('click', function(e) {
 });
 
 function clearNightRanking() {
-  if (!confirm('Zerar o ranking da Última Quarta?\n\nIsso apaga os dados da partida mais recente registrada. Novas partidas vão iniciar um registro novo.')) return;
+  if (!confirm('Zerar o ranking da Última Noite?\n\nIsso apaga os dados da partida mais recente registrada. Novas partidas vão iniciar um registro novo.')) return;
   const pid = getActivePeladaId() || 'local';
   const todayKey = 'night_stats_' + pid + '_' + getLocalDateKey();
   localStorage.removeItem(todayKey);
@@ -13736,7 +13736,7 @@ function clearNightRanking() {
   if (utcKey !== todayKey) localStorage.removeItem(utcKey);
   fbSaveNightStats(pid, null, null);
   renderRanking();
-  showAlert('Zerado ✅', 'O ranking da Última Quarta foi apagado. A próxima partida finalizada vai iniciar um registro novo.');
+  showAlert('Zerado ✅', 'O ranking da Última Noite foi apagado. A próxima partida finalizada vai iniciar um registro novo.');
 }
 
 function setRankingPeriod(p) { rankingPeriod = p; renderRanking(); }
@@ -13746,10 +13746,10 @@ function setRankingPeriod(p) { rankingPeriod = p; renderRanking(); }
 // ════════════════════════════════════════════════════════════
 
 // ════════════════════════════════════════════════════════════
-// 🛡️ SINCRONIZAÇÃO DO "ÚLTIMA QUARTA" (night_stats) — antes isso vivia só no
+// 🛡️ SINCRONIZAÇÃO DO "ÚLTIMA NOITE" (night_stats) — antes isso vivia só no
 // localStorage do aparelho que finalizou a partida. Qualquer outro celular
 // (mesmo o do próprio admin, num segundo aparelho) simplesmente não tinha
-// essa informação e a aba "Última Quarta" aparecia vazia ou desatualizada.
+// essa informação e a aba "Última Noite" aparecia vazia ou desatualizada.
 // Agora replicamos pra nuvem, igual já é feito com a lista de presença.
 // ════════════════════════════════════════════════════════════
 async function fbSaveNightStats(peladaId, dateKey, stats) {
@@ -13759,7 +13759,7 @@ async function fbSaveNightStats(peladaId, dateKey, stats) {
       .set({ data: { dateKey, stats }, updatedAt: new Date().toISOString() });
   } catch(e) {
     console.warn('Firestore write error (night_stats):', e);
-    if (typeof window._avisarErroSincronizacao === 'function') window._avisarErroSincronizacao(e, 'ranking da Última Quarta');
+    if (typeof window._avisarErroSincronizacao === 'function') window._avisarErroSincronizacao(e, 'ranking da Última Noite');
   }
 }
 
@@ -13776,13 +13776,14 @@ async function fbSaveNightStats(peladaId, dateKey, stats) {
 // ════════════════════════════════════════════════════════════
 const SEASON_DEFAULT_CFG = {
   versao: 1,
+  diaJogo: 4, // dia do jogo: 0=dom ... 3=quarta, 4=quinta (as noites e o calendário das fases seguem este dia)
   valePremio: false, // piloto: registra e calcula, mas NADA entra no ranking/ligas/prêmios
   minJogosFase: 12, minPartidasNoite: 5, minPontosNoite: 1,
   fases: [
-    { id: 'piloto', nome: 'Fase piloto', inicio: '2026-11-11', fim: '2026-12-30', piloto: true },
-    { id: 'f1', nome: 'Fase 1', inicio: '2027-01-06', fim: '2027-03-03' },
-    { id: 'f2', nome: 'Fase 2', inicio: '2027-03-10', fim: '2027-05-05' },
-    { id: 'f3', nome: 'Fase 3', inicio: '2027-05-12', fim: '2027-06-30' }
+    { id: 'piloto', nome: 'Fase piloto', inicio: '2026-11-11', fim: '2026-12-31', piloto: true },
+    { id: 'f1', nome: 'Fase 1', inicio: '2027-01-07', fim: '2027-03-04' },
+    { id: 'f2', nome: 'Fase 2', inicio: '2027-03-11', fim: '2027-05-06' },
+    { id: 'f3', nome: 'Fase 3', inicio: '2027-05-13', fim: '2027-07-01' }
   ],
   degraus: [
     { nome: 'Perna de Pau', pontos: 0,  aprov: 0,  premio: 0  },
@@ -13821,6 +13822,19 @@ function seasonGetConfig(pid) {
   try {
     const antigo = [0, 4, 12, 22, 35, 55, 85], novo = [0, 4, 12, 24, 42, 75, 90];
     if (salvo.degraus && salvo.degraus.length === 7 && salvo.degraus.every((d, i) => d.pontos === antigo[i])) salvo.degraus.forEach((d, i) => { d.pontos = novo[i]; });
+  } catch (e) {}
+  // Jogo mudou de quarta para quinta: configs salvas antes não têm "diaJogo". Passa para quinta e avança 1 dia só as
+  // datas das fases que caem numa quarta (o início da 1ª fase fica como está, para não perder noites já registradas).
+  try {
+    if (salvo.diaJogo === undefined || salvo.diaJogo === null) {
+      salvo.diaJogo = 4;
+      const mais1 = k => { const d = new Date(k + 'T12:00:00Z'); d.setUTCDate(d.getUTCDate() + 1); return d.toISOString().slice(0, 10); };
+      const ehQua = k => new Date(k + 'T12:00:00Z').getUTCDay() === 3;
+      (salvo.fases || []).forEach((f, i) => {
+        if (f.fim && ehQua(f.fim)) f.fim = mais1(f.fim);
+        if (i > 0 && f.inicio && ehQua(f.inicio)) f.inicio = mais1(f.inicio);
+      });
+    }
   } catch (e) {}
   return salvo;
 }
@@ -14054,7 +14068,7 @@ function seasonResultadoDaFase(noites, fases, i, ehGoleiro, jogadores, cfg, bonu
 // Desempate nos rankings: mais pontos, depois mais vitórias, depois mais empates, depois menos derrotas.
 // a e b = { pontos, v, gols }
 // Desempate: pontos > mais vitórias > mais empates > menos derrotas > gols
-// Critério de desempate ÚNICO (Ranking Geral e Última Quarta):
+// Critério de desempate ÚNICO (Ranking Geral e Última Noite):
 // pontos > vitórias > empates > menos derrotas > menos jogos > mais gols
 function rkCmp(a, b) {
   const j = x => (x.matches !== undefined && x.matches !== null) ? x.matches : ((x.wins || 0) + (x.draws || 0) + (x.losses || 0));
@@ -14080,9 +14094,11 @@ function seasonSeta(posAtual, posAnterior, id) {
 }
 
 // Fase encerrada = a última quarta do calendário dela foi registrada OU a data final passou.
-function seasonUltimaQuartaAte(fim) {
+function seasonDiaJogo() { const c = seasonGetConfig(); return (c && c.diaJogo !== undefined && c.diaJogo !== null) ? Number(c.diaJogo) : 4; }
+function seasonUltimaQuartaAte(fim, dia) { // (nome antigo mantido) último dia de jogo até a data final da fase
+  if (dia === undefined) dia = seasonDiaJogo();
   const d = new Date(fim + 'T12:00:00Z');
-  while (d.getUTCDay() !== 3) d.setUTCDate(d.getUTCDate() - 1);
+  while (d.getUTCDay() !== dia) d.setUTCDate(d.getUTCDate() - 1);
   return d.toISOString().slice(0, 10);
 }
 function seasonFaseEncerrada(fase, noites, hojeKey) {
@@ -14097,7 +14113,7 @@ function seasonNoitesOrdenadas(pid) {
 // 🧪 Testes de aceitação (seção 9 do documento). No console: seasonTestes()
 function seasonTestes() {
   const cfg = JSON.parse(JSON.stringify(SEASON_DEFAULT_CFG));
-  const fase = { inicio: '2027-01-06', fim: '2027-03-03' };
+  const fase = { inicio: '2027-01-07', fim: '2027-03-04' };
   const noite = (data, jog) => ({ data, jogadores: jog });
   const res = [];
   const t = (nome, ok, det) => res.push({ nome, ok: !!ok, detalhe: det });
@@ -14111,22 +14127,22 @@ function seasonTestes() {
   t('11 jogos, 25 pts: fica em Driblador (Maestro exige 12 jogos)', d3 === 2, cfg.degraus[d3].nome);
 
   // melhor degrau: chega a Ídolo e depois o aproveitamento cai
-  const nts = [noite('2027-01-06', { a: { v: 25, e: 0, d: 0 } }), noite('2027-01-13', { a: { v: 0, e: 0, d: 30 } })];
+  const nts = [noite('2027-01-07', { a: { v: 25, e: 0, d: 0 } }), noite('2027-01-13', { a: { v: 0, e: 0, d: 30 } })];
   const mm = seasonStatsEMelhorDaFase(nts, fase, 1, cfg);
   const atual = seasonDegrauDe(mm.S.a, cfg);
   t('Melhor degrau: Ídolo (+25) mesmo com degrau atual menor', mm.melhor.a === 5 && atual < 5 && cfg.degraus[mm.melhor.a].premio === 25, 'melhor=' + cfg.degraus[mm.melhor.a].nome + ' agora=' + cfg.degraus[atual].nome);
 
   // bônus de participação
-  const b = (v, e, d) => seasonRecalcular([noite('2027-01-06', { a: { v, e, d } })], [fase], [false], cfg).jogadores.a.bonus;
+  const b = (v, e, d) => seasonRecalcular([noite('2027-01-07', { a: { v, e, d } })], [fase], [false], cfg).jogadores.a.bonus;
   t('Bônus: 4 partidas com 1 vitória -> sem bônus', b(1, 0, 3) === 0);
   t('Bônus: 8 partidas sem nenhum ponto -> sem bônus', b(0, 0, 8) === 0);
   t('Bônus: Novato com 5 partidas e 1 ponto -> bônus 3', b(0, 1, 4) === 3);
   // liga é a do INÍCIO da noite
-  const r2 = seasonRecalcular([noite('2027-01-06', { a: { v: 3, e: 0, d: 2 } }), noite('2027-01-13', { a: { v: 3, e: 0, d: 2 } })], [fase], [false], cfg);
+  const r2 = seasonRecalcular([noite('2027-01-07', { a: { v: 3, e: 0, d: 2 } }), noite('2027-01-13', { a: { v: 3, e: 0, d: 2 } })], [fase], [false], cfg);
   t('Bônus usa a liga do início da noite (1ª noite 3; 2ª noite Bronze 2,5)', r2.porNoite[0].a.bonus === 3 && r2.porNoite[1].a.bonus === 2.5, r2.porNoite[0].a.bonus + ' e ' + r2.porNoite[1].a.bonus);
 
   // premiação só após confirmar
-  const n3 = [noite('2027-03-03', { a: { v: 10, e: 0, d: 0 } })];
+  const n3 = [noite('2027-03-04', { a: { v: 10, e: 0, d: 0 } })];
   const antes = seasonRecalcular(n3, [fase], [false], cfg).jogadores.a.premios;
   const depois = seasonRecalcular(n3, [fase], [true], cfg).jogadores.a.premios;
   t('Antes de confirmar a geral não inclui a premiação; depois inclui', antes === 0 && depois > 0, antes + ' -> ' + depois);
@@ -14134,14 +14150,14 @@ function seasonTestes() {
   t('Desfazer o fechamento reverte a premiação', desfeito === 0);
 
   // corrigir noite antiga
-  const orig = [noite('2027-01-06', { a: { v: 5, e: 0, d: 0 } }), noite('2027-01-13', { a: { v: 2, e: 0, d: 3 } })];
-  const corr = [noite('2027-01-06', { a: { v: 0, e: 0, d: 5 } }), noite('2027-01-13', { a: { v: 2, e: 0, d: 3 } })];
+  const orig = [noite('2027-01-07', { a: { v: 5, e: 0, d: 0 } }), noite('2027-01-13', { a: { v: 2, e: 0, d: 3 } })];
+  const corr = [noite('2027-01-07', { a: { v: 0, e: 0, d: 5 } }), noite('2027-01-13', { a: { v: 2, e: 0, d: 3 } })];
   const ra = seasonRecalcular(orig, [fase], [false], cfg).jogadores.a, rb = seasonRecalcular(corr, [fase], [false], cfg).jogadores.a;
   t('Corrigir noite antiga recalcula campo, bônus e total', ra.campo !== rb.campo && ra.bonus !== rb.bonus, 'campo ' + ra.campo + ' -> ' + rb.campo);
 
   // Linha e Goleiros separados
   const jg = [{ id: 'l1', goleiro: false }, { id: 'g1', goleiro: true }];
-  const rg = seasonNoitesOrdenadas ? [noite('2027-01-06', { l1: { v: 5, e: 0, d: 0 }, g1: { v: 3, e: 0, d: 2 } })] : [];
+  const rg = seasonNoitesOrdenadas ? [noite('2027-01-07', { l1: { v: 5, e: 0, d: 0 }, g1: { v: 3, e: 0, d: 2 } })] : [];
   const rl = seasonResultadoDaFase(rg, [fase], 0, false, jg, cfg), rgk = seasonResultadoDaFase(rg, [fase], 0, true, jg, cfg);
   t('Linha e Goleiros nunca se misturam', rl.podio.length === 1 && rl.podio[0].id === 'l1' && rgk.podio.length === 1 && rgk.podio[0].id === 'g1');
 
@@ -14164,7 +14180,7 @@ function seasonTestes() {
   t('Setas: subiu/desceu/novo', sa.tipo === 'sobe' && sa.n === 1 && sb.tipo === 'desce' && sb.n === 1 && sc.tipo === 'novo' && !seasonSeta(pa, null, 'a'));
 
   // calendário
-  t('Última quarta da Fase 1 = 03/03/2027', seasonUltimaQuartaAte('2027-03-03') === '2027-03-03' && seasonUltimaQuartaAte('2027-03-05') === '2027-03-03');
+  t('Último jogo da Fase 1 (quinta) = 04/03/2027', seasonUltimaQuartaAte('2027-03-04', 4) === '2027-03-04' && seasonUltimaQuartaAte('2027-03-06', 4) === '2027-03-04');
 
   const ok = res.filter(r => r.ok).length;
   console.log('Fases da Temporada — testes: ' + ok + '/' + res.length + ' OK');
@@ -14191,10 +14207,10 @@ const seasonBrasao = k => SEASON_BRASOES[Math.max(0, Math.min(SEASON_BRASOES.len
 const seasonEsc = s => String(s == null ? '' : s).replace(/[&<>"]/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[ch]));
 const seasonFmtData = d => { const p = String(d).split('-'); return p[2] + '/' + p[1]; };
 
-// Quartas-feiras (datas) do calendário de uma fase
-function seasonQuartasDaFase(f) {
-  const out = [], d = new Date(f.inicio + 'T12:00:00Z');
-  while (d.getUTCDay() !== 3) d.setUTCDate(d.getUTCDate() + 1);
+// Dias de jogo (datas) do calendário de uma fase
+function seasonQuartasDaFase(f) { // datas dos dias de jogo (quintas, hoje) dentro da fase
+  const out = [], d = new Date(f.inicio + 'T12:00:00Z'), dia = seasonDiaJogo();
+  while (d.getUTCDay() !== dia) d.setUTCDate(d.getUTCDate() + 1);
   for (;;) { const k = d.toISOString().slice(0, 10); if (k > f.fim) break; out.push(k); d.setUTCDate(d.getUTCDate() + 7); }
   return out;
 }
@@ -14251,7 +14267,7 @@ function renderHomeTemporadaStrip() {
           ${meu ? `<img src="${seasonBrasao(k)}" alt="Degrau ${seasonEsc(cfg.degraus[k].nome)}" style="width:33px;height:43px;border-radius:10px;object-fit:cover;flex:none;">` : '<div style="font-size:26px;flex:none;">🏆</div>'}
           <div style="flex:1;min-width:0;">
             <div style="display:flex;align-items:center;gap:6px;min-width:0;"><span style="font-family:'Bebas Neue',sans-serif;font-size:15px;letter-spacing:1.2px;color:#fff;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0;">TEMPORADA · ${seasonEsc(f.nome.toUpperCase())}</span>${selo}</div>
-            <div style="font-size:11px;color:rgba(255,220,130,0.75);margin-top:1px;">Quarta ${Math.min(x, quartas.length)} de ${quartas.length}${meu ? ' · ' + seasonEsc(cfg.degraus[k].nome) : ''}</div>
+            <div style="font-size:11px;color:rgba(255,220,130,0.75);margin-top:1px;">Noite ${Math.min(x, quartas.length)} de ${quartas.length}${meu ? ' · ' + seasonEsc(cfg.degraus[k].nome) : ''}</div>
           </div>
           <div style="color:rgba(255,220,130,0.7);font-size:18px;flex:none;">›</div>
         </div>
@@ -14394,7 +14410,7 @@ function renderTemporada() {
           <div class="tp-fase-ic">${icoF}</div>
           <div class="tp-fase-tx">
             <div class="l1"><b>${seasonEsc(f.nome)}</b><span class="tp-chip ${chipCls}">${chipTxt}</span></div>
-            <div class="l2">📅 ${seasonFmtData(f.inicio)} a ${seasonFmtData(f.fim)} · ${d.idxs.length} de ${quartas.length} quartas jogadas</div>
+            <div class="l2">📅 ${seasonFmtData(f.inicio)} a ${seasonFmtData(f.fim)} · ${d.idxs.length} de ${quartas.length} noites jogadas</div>
             <div class="l3">🏆 ${premTxt}</div>
           </div>
           <div class="tp-fase-arrow">⌄</div>
@@ -14412,9 +14428,9 @@ function renderTemporada() {
         <button class="tp-q" onclick="openTpMenu()"><span class="ic">🎖️</span><span class="tx">Degraus e Bônus</span><span class="ch">›</span></button>
       </div>
       ${lista.length ? `<div class="tp-glass tp-hdr"><span>#</span><span>Jogador</span><span class="fin">Final</span><span>Campo</span><span>Bônus</span><span>Aprov.</span><span class="pre">Prêmio</span></div>${linhas}`
-        : '<div class="tp-glass tp-vazio">Nenhuma quarta registrada nesta fase ainda.</div>'}
+        : '<div class="tp-glass tp-vazio">Nenhuma noite registrada nesta fase ainda.</div>'}
       ${meuHtml}
-      <div class="tp-glass tp-nota">▲▼ comparam com a quarta anterior. Todo mundo começa a fase em Perna de Pau e vale o melhor degrau alcançado na fase. O ranking da noite continua só com pontos de campo.<br><b>Aproveitamento</b> = pontos conquistados ÷ pontos possíveis (3 por jogo). Ex.: 20V 5E 5D = 30 jogos → 65 pontos de 90 possíveis → 65 ÷ 90 = 72%. Abaixo de cada porcentagem estão as vitórias (V), empates (E) e derrotas (D) usadas na conta.</div>`;
+      <div class="tp-glass tp-nota">▲▼ comparam com a noite anterior. Todo mundo começa a fase em Perna de Pau e vale o melhor degrau alcançado na fase. O ranking da noite continua só com pontos de campo.<br><b>Aproveitamento</b> = pontos conquistados ÷ pontos possíveis (3 por jogo). Ex.: 20V 5E 5D = 30 jogos → 65 pontos de 90 possíveis → 65 ÷ 90 = 72%. Abaixo de cada porcentagem estão as vitórias (V), empates (E) e derrotas (D) usadas na conta.</div>`;
   } catch (e) {
     console.warn('Tela Temporada:', e);
     el.innerHTML = '<div style="padding:20px;color:var(--text3);">Não foi possível carregar a temporada agora.</div>';
@@ -14440,14 +14456,14 @@ function openSeasonDegraus() {
       <div style="font-size:12px;color:var(--text3);">${k ? `${l.pontos} pontos na temporada · ${l.aprov}% de aproveitamento` : 'Ponto de partida da temporada'}</div></div>
       <div style="text-align:right;flex:none;"><div style="color:#fbbf24;font-weight:800;">+${String(l.bonus).replace('.', ',')}</div><div style="font-size:11px;color:var(--text3);">por quarta</div></div></div>`).join('');
   const blocoLigas = `<div style="font-size:12px;font-weight:800;color:#fbbf24;letter-spacing:.05em;margin:16px 0 4px;">🎁 BÔNUS DE PRESENÇA POR LIGA</div>
-    <p style="font-size:12px;color:var(--text3);margin:0 0 6px;">Quem joga a quarta ganha pontos de bônus de acordo com a <b>liga em que estava no início daquela noite</b>: quanto menor a liga, maior o bônus. Para ganhar, é preciso jogar pelo menos <b>${cfg.minPartidasNoite} partidas</b> e fazer pelo menos <b>${cfg.minPontosNoite} ponto${cfg.minPontosNoite === 1 ? '' : 's'}</b> na noite. O bônus soma junto com os pontos de campo no total da <b>fase</b> (e define o degrau), mas <b>não entra na geral</b>: na geral entra só o prêmio do degrau, no fechamento da fase. Cada bônus fica registrado no perfil do jogador, com a data e a liga.</p>
+    <p style="font-size:12px;color:var(--text3);margin:0 0 6px;">Quem joga ganha pontos de bônus de acordo com a <b>liga em que estava no início daquela noite</b>: quanto menor a liga, maior o bônus. Para ganhar, é preciso jogar pelo menos <b>${cfg.minPartidasNoite} partidas</b> e fazer pelo menos <b>${cfg.minPontosNoite} ponto${cfg.minPontosNoite === 1 ? '' : 's'}</b> na noite. O bônus soma junto com os pontos de campo no total da <b>fase</b> (e define o degrau), mas <b>não entra na geral</b>: na geral entra só o prêmio do degrau, no fechamento da fase. Cada bônus fica registrado no perfil do jogador, com a data e a liga.</p>
     ${ligas}`;
   document.getElementById('season-degraus-body').innerHTML = `
     <div style="display:flex;align-items:center;gap:10px;margin-bottom:8px;">
       <h2 style="flex:1;margin:0;font-size:18px;">🎖️ Degraus e bônus</h2>
       <button class="btn btn-outline btn-sm" onclick="closeOverlay('season-degraus')">Fechar</button>
     </div>
-    <p style="font-size:12px;color:var(--text3);margin:0 0 6px;">Todo mundo começa cada fase em Perna de Pau. Os <b>pontos da fase</b> são os pontos de campo <b>+ o bônus de presença</b> ganho nas quartas da fase. Para ficar em um degrau é preciso cumprir os pontos <b>e</b> o aproveitamento ao mesmo tempo (e, de Maestro em diante, o mínimo de jogos na fase). Vale o <b>melhor degrau alcançado na fase</b>, e a premiação de cada fase é uma <b>prévia</b>: ela só soma na geral, de uma vez, quando a última fase (Fase 3) for fechada.</p>
+    <p style="font-size:12px;color:var(--text3);margin:0 0 6px;">Todo mundo começa cada fase em Perna de Pau. Os <b>pontos da fase</b> são os pontos de campo <b>+ o bônus de presença</b> ganho nas noites da fase. Para ficar em um degrau é preciso cumprir os pontos <b>e</b> o aproveitamento ao mesmo tempo (e, de Maestro em diante, o mínimo de jogos na fase). Vale o <b>melhor degrau alcançado na fase</b>, e a premiação de cada fase é uma <b>prévia</b>: ela só soma na geral, de uma vez, quando a última fase (Fase 3) for fechada.</p>
     ${linhas}${blocoLigas}`;
   openOverlay('season-degraus');
 }
@@ -14690,7 +14706,7 @@ function seasonDesfazerFechamento(i) {
   if (!isAdmin) return;
   const pid = getActivePeladaId(), cfg = seasonGetConfig(pid), f = cfg.fases[i];
   if (seasonNoitesOrdenadas(pid).some(n => n.data > f.fim)) {
-    showAlert('Não dá para desfazer', 'Já existe uma quarta registrada depois desta fase, então o fechamento não pode mais ser desfeito.');
+    showAlert('Não dá para desfazer', 'Já existe uma noite registrada depois desta fase, então o fechamento não pode mais ser desfeito.');
     return;
   }
   showAlert('Desfazer fechamento?', 'Desfazer o fechamento da ' + f.nome + '? A premiação volta a ficar pendente.', async () => {
@@ -14850,7 +14866,7 @@ function openSeasonRegras(cfgBase) {
     ${sec('TEMPORADA VALE PRÊMIO')}
     <label style="display:flex;gap:10px;align-items:flex-start;font-size:13px;color:var(--text);">
       <input type="checkbox" id="sr-vale" ${cfg.valePremio ? 'checked' : ''} style="margin-top:3px;">
-      <span><b>Ligar a temporada valendo prêmio</b><br>${lab('Desligado = piloto (tudo é só prévia). Ligado = o Ranking Geral novo e as ligas passam a valer, e as quartas do piloto deixam de contar.')}</span></label>
+      <span><b>Ligar a temporada valendo prêmio</b><br>${lab('Desligado = piloto (tudo é só prévia). Ligado = o Ranking Geral novo e as ligas passam a valer, e as noites do piloto deixam de contar.')}</span></label>
     ${sec('MÍNIMOS')}
     <div style="display:flex;flex-direction:column;gap:6px;font-size:13px;color:var(--text);">
       <div style="display:flex;align-items:center;gap:8px;"><span style="flex:1;">Jogos mínimos na fase (para degraus acima do 3º)</span>${num('sr-minj', cfg.minJogosFase, 52)}</div>
@@ -14920,7 +14936,7 @@ function seasonRegrasSalvar() {
   if (JSON.stringify(antes) === JSON.stringify(cfg)) { closeOverlay('season-regras'); return; }
   const avisos = [];
   if (cfg.valePremio !== antes.valePremio) avisos.push(cfg.valePremio
-    ? 'LIGAR "vale prêmio": o Ranking Geral novo e as ligas passam a valer, e as quartas do piloto deixam de contar.'
+    ? 'LIGAR "vale prêmio": o Ranking Geral novo e as ligas passam a valer, e as noites do piloto deixam de contar.'
     : 'DESLIGAR "vale prêmio": volta o ranking antigo (piloto).');
   const fech = seasonGetFechamentos(pid);
   if (Object.keys(fech).some(k => fech[k] && fech[k].confirmado)) avisos.push('Há fases já confirmadas: com regras novas, o fechamento delas pode ficar "desatualizado" e pedir nova revisão.');
@@ -15005,7 +15021,7 @@ function nightStatsAttachListener(pid) {
 }
 
 // Monta uma lista unificada { name, avatar, points/average, ...} pra LINHA ou GOLEIROS,
-// respeitando o período ativo (Ranking Geral ou Última Quarta).
+// respeitando o período ativo (Ranking Geral ou Última Noite).
 // Nome da pelada (configuração do grupo > nome cadastrado da pelada) e rodapé das imagens de compartilhar
 function rkNomePelada() {
   try {
@@ -15039,7 +15055,7 @@ function getShareRankingData(tab, forceNight) {
     const pid = getActivePeladaId() || 'local';
     const prefix = 'night_stats_' + pid + '_';
     const nightKeys = Object.keys(localStorage).filter(k => k.startsWith(prefix)).sort((a,b)=>b.localeCompare(a)).slice(0,1);
-    if (!nightKeys.length) return { list: [], dateLabel: '', periodLabel: 'Última Quarta' };
+    if (!nightKeys.length) return { list: [], dateLabel: '', periodLabel: 'Última Noite' };
     const key = nightKeys[0];
     const dateStr = key.replace(prefix, '');
     const [y,m,d] = dateStr.split('-');
@@ -15055,7 +15071,7 @@ function getShareRankingData(tab, forceNight) {
     // Goleiros e linha usam o MESMO critério de pontuação (V*3 + E), igual à tela de Ranking.
     // A média de gols sofridos do goleiro é mostrada como informação extra, não como critério de ordem.
     list.sort(rkCmp); // desempate: pontos > vitórias > empates > menos derrotas > menos jogos > mais gols
-    return { list, dateLabel, periodLabel: 'Última Quarta' };
+    return { list, dateLabel, periodLabel: 'Última Noite' };
   }
 
   // Ranking Geral
@@ -15095,8 +15111,8 @@ function openShareRanking() {
 
   if (optsEl) {
     optsEl.innerHTML = isGk
-      ? sizeRow('podio', '🥇', 'Pódio (Top 3)') + sizeRow('all', '🧤', 'Ranking Completo de Goleiros') + sizeRow('podioquarta', '🌙', 'Pódio da Última Quarta') + sizeRow('quarta', '🌙', 'Última Quarta')
-      : sizeRow('podio', '🥇', 'Pódio (Top 3)') + sizeRow('top15', '🏆', 'Top 15') + sizeRow('podioquarta', '🌙', 'Pódio da Última Quarta') + sizeRow('quarta', '🌙', 'Última Quarta');
+      ? sizeRow('podio', '🥇', 'Pódio (Top 3)') + sizeRow('all', '🧤', 'Ranking Completo de Goleiros') + sizeRow('podioquarta', '🌙', 'Pódio da Última Noite') + sizeRow('quarta', '🌙', 'Última Noite')
+      : sizeRow('podio', '🥇', 'Pódio (Top 3)') + sizeRow('top15', '🏆', 'Top 15') + sizeRow('podioquarta', '🌙', 'Pódio da Última Noite') + sizeRow('quarta', '🌙', 'Última Noite');
   }
   openOverlay('share-ranking');
 }
@@ -15108,7 +15124,7 @@ async function rkCompartilharPodio(action, forceNight) {
     const { list, dateLabel, periodLabel } = getShareRankingData(_shareRankingTab, !!forceNight);
     let itens = list.slice(0, 3).map(p => ({ playerId: p.playerId, name: p.name, avatar: p.avatar, position: p.position, pts: p.points || 0, stats: (p.wins || 0) + 'V ' + (p.draws || 0) + 'E ' + (p.losses || 0) + 'D' }));
     // Se o Ranking Geral da Temporada está valendo, o pódio da imagem é o mesmo da tela
-    if (periodLabel !== 'Última Quarta' && typeof seasonRankingGeralAtivo === 'function' && seasonRankingGeralAtivo()) {
+    if (periodLabel !== 'Última Noite' && typeof seasonRankingGeralAtivo === 'function' && seasonRankingGeralAtivo()) {
       try {
         const T = seasonRankingLista(isGk);
         itens = T.lista.slice(0, 3).map(x => ({ playerId: x.id, name: x.nome, avatar: x.p.avatar, position: x.p.position, pts: String(x.total).replace('.', ','), stats: x.r.v + 'V ' + x.r.e + 'E ' + (x.r.jogos - x.r.v - x.r.e) + 'D' }));
@@ -15137,7 +15153,7 @@ async function rkEntregarImagem(blob, nome, action, periodLabel, peladaName, isG
     if (navigator.canShare && navigator.canShare({ files: [file] })) {
       try {
         let texto = `${periodLabel} — ${peladaName}`;
-        if (!isGk && periodLabel !== 'Última Quarta') {
+        if (!isGk && periodLabel !== 'Última Noite') {
           const pid = getActivePeladaId();
           if (pid) texto += `\n\n🔗 Clique no link abaixo para ver o ranking completo:\n${window.location.origin + window.location.pathname + '?p=' + encodeURIComponent(pid) + '&tela=ranking'}`;
         }
@@ -15179,7 +15195,7 @@ async function rkDesenharPodio(itens, info) {
   const titulo = info.isGk ? 'RANKING DE GOLEIROS' : 'RANKING DE JOGADORES'; let zt = 78;
   x.font = `700 ${zt}px ${FB}`; while (zt > 40 && x.measureText(titulo).width > 940) { zt -= 2; x.font = `700 ${zt}px ${FB}`; } // encolhe o título até caber
   T(titulo, W / 2, 108, zt, '#fff', FB, '700', 'center');
-  const sub = (info.periodLabel === 'Última Quarta' ? 'ÚLTIMA QUARTA' : 'GERAL') + (info.dateLabel ? ' · ' + info.dateLabel : '');
+  const sub = (info.periodLabel === 'Última Noite' ? 'ÚLTIMA NOITE' : 'GERAL') + (info.dateLabel ? ' · ' + info.dateLabel : '');
   T(fit(sub, 960, 36, FC, '700'), W / 2, 160, 36, 'rgba(255,255,255,0.88)', FC, '700', 'center');
   T(fit(String(info.peladaName).toUpperCase(), 960, 30, FC, '700'), W / 2, 202, 30, 'rgba(255,220,130,0.9)', FC, '700', 'center');
   // pódio 3D
@@ -15328,10 +15344,10 @@ async function generateRankingImage(mode, action) {
           <span style="font-size:11px;font-weight:700;letter-spacing:1px;color:${isGk?'#4dd0e1':'#f59e0b'};">FUTEBOL SOCIETY</span>
           <span style="font-size:10px;color:rgba(255,255,255,0.3);">·</span>
           <span style="font-size:10px;font-weight:700;letter-spacing:0.5px;padding:2px 8px;border-radius:10px;
-            background:${periodLabel==='Última Quarta'?'rgba(245,158,11,0.15)':'rgba(34,197,94,0.12)'};
-            border:1px solid ${periodLabel==='Última Quarta'?'rgba(245,158,11,0.4)':'rgba(34,197,94,0.35)'};
-            color:${periodLabel==='Última Quarta'?'#fbbf24':'#4ade80'};">
-            ${periodLabel==='Última Quarta'?'🌙 ÚLTIMA QUARTA':'📊 GERAL'}
+            background:${periodLabel==='Última Noite'?'rgba(245,158,11,0.15)':'rgba(34,197,94,0.12)'};
+            border:1px solid ${periodLabel==='Última Noite'?'rgba(245,158,11,0.4)':'rgba(34,197,94,0.35)'};
+            color:${periodLabel==='Última Noite'?'#fbbf24':'#4ade80'};">
+            ${periodLabel==='Última Noite'?'🌙 ÚLTIMA NOITE':'📊 GERAL'}
           </span>
         </div>
         <div style="font-size:11px;color:rgba(255,255,255,0.45);letter-spacing:0.3px;">
@@ -15379,10 +15395,10 @@ async function generateRankingImage(mode, action) {
         try {
           let shareText = `${periodLabel} — ${peladaName}`;
           // 🔗 Quando a imagem mostra só o Top 15 do Ranking Geral (não a lista
-          // completa, nem o ranking da Última Quarta — que já cabe inteiro em
+          // completa, nem o ranking da Última Noite — que já cabe inteiro em
           // 15), pode haver mais jogadores no ranking de verdade. Nesse caso,
           // manda junto um link direto pro Ranking completo dentro do app.
-          if (!isGk && mode === 'top15' && periodLabel !== 'Última Quarta') {
+          if (!isGk && mode === 'top15' && periodLabel !== 'Última Noite') {
             const pid = getActivePeladaId();
             if (pid) {
               const linkRanking = window.location.origin + window.location.pathname + '?p=' + encodeURIComponent(pid) + '&tela=ranking';
@@ -15511,10 +15527,10 @@ async function generateArtilheirosImage(mode, action) {
           <span style="font-size:11px;font-weight:700;letter-spacing:1px;color:#f59e0b;">FUTEBOL SOCIETY</span>
           <span style="font-size:10px;color:rgba(255,255,255,0.3);">·</span>
           <span style="font-size:10px;font-weight:700;letter-spacing:0.5px;padding:2px 8px;border-radius:10px;
-            background:${periodLabel==='Última Quarta'?'rgba(245,158,11,0.15)':'rgba(34,197,94,0.12)'};
-            border:1px solid ${periodLabel==='Última Quarta'?'rgba(245,158,11,0.4)':'rgba(34,197,94,0.35)'};
-            color:${periodLabel==='Última Quarta'?'#fbbf24':'#4ade80'};">
-            ${periodLabel==='Última Quarta'?'🌙 ÚLTIMA QUARTA':'📊 GERAL'}
+            background:${periodLabel==='Última Noite'?'rgba(245,158,11,0.15)':'rgba(34,197,94,0.12)'};
+            border:1px solid ${periodLabel==='Última Noite'?'rgba(245,158,11,0.4)':'rgba(34,197,94,0.35)'};
+            color:${periodLabel==='Última Noite'?'#fbbf24':'#4ade80'};">
+            ${periodLabel==='Última Noite'?'🌙 ÚLTIMA NOITE':'📊 GERAL'}
           </span>
         </div>
         <div style="font-size:11px;color:rgba(255,255,255,0.45);letter-spacing:0.3px;">
@@ -16843,14 +16859,14 @@ function renderRankingTab(tab) {
   rankingTab = tab;
 
   // ⭐ RANKING DE HABILIDADE — sempre all-time (não depende do period-bar
-  // Ranking Geral/Última Quarta), pois a habilidade é calculada sobre o
+  // Ranking Geral/Última Noite), pois a habilidade é calculada sobre o
   // histórico completo do jogador.
   if (tab === 'habilidade') {
     renderHabilidadeRankingTab('ranking-habilidade-content');
     return;
   }
 
-  // ── ÚLTIMA QUARTA ───────────────────────────────────────────
+  // ── ÚLTIMA NOITE ───────────────────────────────────────────
   if (rankingPeriod === 'night') {
     if (tab === 'artilharia') {
       renderArtilhariaTab('ranking-artilharia-content', '6months');
@@ -16870,7 +16886,7 @@ function renderRankingTab(tab) {
       .slice(0, 1);
 
     if (!nightKeys.length) {
-      el.innerHTML = `<div class="empty"><div class="empty-icon">🌙</div><div class="empty-title">Sem partidas registradas</div><div class="empty-sub">Finalize uma partida para ver o ranking da Última Quarta</div></div>`;
+      el.innerHTML = `<div class="empty"><div class="empty-icon">🌙</div><div class="empty-title">Sem partidas registradas</div><div class="empty-sub">Finalize uma partida para ver o ranking da Última Noite</div></div>`;
       return;
     }
 
@@ -16907,7 +16923,7 @@ function renderRankingTab(tab) {
       // Cabeçalho da noite
       html += `<div style="display:flex;align-items:center;gap:10px;padding:8px 14px;background:rgba(24,18,60,0.84);border:1px solid rgba(139,92,246,0.45);border-radius:16px;margin-bottom:12px;margin-top:6px;backdrop-filter:blur(5px);-webkit-backdrop-filter:blur(5px);">
         <span style="font-size:16px;">🌙</span>
-        <span style="font-family:'Bebas Neue',sans-serif;font-size:18px;color:#c4b5fd;letter-spacing:1px;">Última Quarta · ${dateLabel}</span>
+        <span style="font-family:'Bebas Neue',sans-serif;font-size:18px;color:#c4b5fd;letter-spacing:1px;">Última Noite · ${dateLabel}</span>
         <span style="background:rgba(139,92,246,0.2);border:1px solid rgba(139,92,246,0.3);color:#a78bfa;font-size:10px;font-weight:800;padding:2px 8px;border-radius:10px;">${list.length} jogadores</span>
       </div>`;
 
@@ -16948,7 +16964,7 @@ function renderRankingTab(tab) {
     el.innerHTML = html || emptyMsgNight;
     return;
   }
-  // ── FIM ÚLTIMA QUARTA ───────────────────────────────────────
+  // ── FIM ÚLTIMA NOITE ───────────────────────────────────────
   if (tab === 'artilharia') {
     renderArtilhariaTab('ranking-artilharia-content', rankingPeriod);
     return;
@@ -17581,7 +17597,7 @@ function clearRankingData(period) {
   if (period === 'all') seasonZerarTudo(getActivePeladaId() || 'local'); // 🏆 zera quartas e fechamentos das Fases da Temporada (as regras ficam)
 
   // 🔄 Ao reiniciar tudo, apaga TODAS as chaves night_stats_* do localStorage
-  // (de qualquer pelada/data), senão o ranking "Última Quarta" continua mostrando dados antigos.
+  // (de qualquer pelada/data), senão o ranking "Última Noite" continua mostrando dados antigos.
   if (period === 'all') {
     const pid = getActivePeladaId() || 'local';
     Object.keys(localStorage)
