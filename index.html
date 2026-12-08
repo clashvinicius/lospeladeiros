@@ -2800,10 +2800,10 @@ function dsCriarDesafio() {
       <button onclick="closeOverlay('presenca-gerar')" title="Fechar" style="background:rgba(255,255,255,0.08);border:none;color:var(--text2);width:30px;height:30px;border-radius:50%;cursor:pointer;font-size:15px;flex-shrink:0;">✕</button>
     </div>
     <div style="font-size:12px;color:var(--text3);line-height:1.6;margin-bottom:14px;">
-      Use isso para testar o sistema agora, ou para gerar a lista numa data diferente do padrão (caso o dia do futebol mude). A lista automática (toda terça às 08h) continua funcionando normalmente quando você não usar esta opção.
+      Use isso para testar o sistema agora, ou para gerar a lista numa data diferente do padrão (caso o dia do futebol mude). A lista automática (abre e fecha nos dias e horários configurados em ✏️ editar) continua funcionando normalmente quando você não usar esta opção.
     </div>
     <div style="margin-bottom:12px;">
-      <label style="margin-bottom:6px;">Data de referência da lista (a "terça" desta semana)</label>
+      <label style="margin-bottom:6px;">Data de referência (qualquer dia da semana desta lista)</label>
       <input type="date" id="pg-data" style="width:100%;padding:11px 14px;border-radius:10px;border:1px solid var(--border);background:var(--card2);color:#fff;font-family:'Outfit',sans-serif;font-size:14px;">
     </div>
     <div style="margin-bottom:16px;">
@@ -8001,13 +8001,15 @@ let _presencaUnsub = null;
 
 function presencaAttachListener(pid) {
   presencaInfoCarregarNuvem(pid);
+  presencaJanelaAttachListener(pid);
   if (typeof _presencaUnsub === 'function') { try { _presencaUnsub(); } catch(e) {} }
   _presencaUnsub = db.collection('peladas').doc(pid).collection('data').doc('presenca')
     .onSnapshot(doc => {
       if (doc.exists) {
         const incoming = doc.data().data;
         const weekKey = getPresencaWeekKey();
-        if (incoming && incoming.weekKey === weekKey) {
+        if (incoming && presencaMesmaSemana(incoming.weekKey, weekKey)) {
+          incoming.weekKey = weekKey;
           localStorage.setItem(PRESENCA_KEY_FOR(pid), JSON.stringify(incoming));
           incoming._pid = pid;
           _cachedPresenca = incoming;
@@ -8519,6 +8521,87 @@ async function presencaInfoCarregarNuvem(pid) {
     }
   } catch(e) {}
 }
+
+// ⏰ JANELA DA LISTA (configurável pelo admin): dia/hora para ABRIR e para FECHAR.
+// Padrão: abre segunda 08:00 e fecha quinta 22:00 (dia do jogo). Salva no aparelho
+// e na nuvem (todos os celulares usam a mesma regra).
+const PRESENCA_JANELA_PADRAO = { abreDia: 1, abreHora: '08:00', fechaDia: 4, fechaHora: '22:00' };
+const PRESENCA_DIAS_SEMANA = ['domingo','segunda','terça','quarta','quinta','sexta','sábado'];
+function presencaJanelaKey(pid) { return 'presenca_janela_' + (pid || getActivePeladaId() || ''); }
+function presencaJanelaCfg() {
+  try {
+    const raw = localStorage.getItem(presencaJanelaKey());
+    if (raw) {
+      const o = JSON.parse(raw);
+      if (o && typeof o === 'object') {
+        const c = { ...PRESENCA_JANELA_PADRAO, ...o };
+        c.abreDia = Number(c.abreDia); c.fechaDia = Number(c.fechaDia);
+        if (c.abreDia >= 0 && c.abreDia <= 6 && c.fechaDia >= 0 && c.fechaDia <= 6) return c;
+      }
+    }
+  } catch(e) {}
+  return { ...PRESENCA_JANELA_PADRAO };
+}
+function _pjHM(h) { const p = String(h || '0:0').split(':'); return [parseInt(p[0]) || 0, parseInt(p[1]) || 0]; }
+// Última abertura que já aconteceu até o instante "date"
+function presencaJanelaUltimaAbertura(date, cfg) {
+  cfg = cfg || presencaJanelaCfg();
+  const [H, M] = _pjHM(cfg.abreHora);
+  const t = new Date(date);
+  t.setDate(t.getDate() - ((t.getDay() - cfg.abreDia + 7) % 7));
+  t.setHours(H, M, 0, 0);
+  if (t > date) t.setDate(t.getDate() - 7);
+  return t;
+}
+// Primeiro fechamento depois de uma abertura
+function presencaJanelaFechamentoApos(abertura, cfg) {
+  cfg = cfg || presencaJanelaCfg();
+  const [H, M] = _pjHM(cfg.fechaHora);
+  const t = new Date(abertura);
+  t.setDate(t.getDate() + ((cfg.fechaDia - t.getDay() + 7) % 7));
+  t.setHours(H, M, 0, 0);
+  if (t <= abertura) t.setDate(t.getDate() + 7);
+  return t;
+}
+// Normaliza qualquer data para a "chave da semana" da regra atual (data da abertura)
+function presencaNormalizaKey(key) {
+  if (!key) return key;
+  const d = new Date(String(key) + 'T23:59:59');
+  if (isNaN(d)) return key;
+  return getLocalDateKey(presencaJanelaUltimaAbertura(d));
+}
+function presencaMesmaSemana(keyDoc, keyAtual) {
+  return !!keyDoc && (keyDoc === keyAtual || presencaNormalizaKey(keyDoc) === keyAtual);
+}
+// Data do jogo (dia em que a lista fecha) para uma chave de semana
+function presencaDataJogo(weekKey) {
+  const cfg = presencaJanelaCfg();
+  const ab = new Date(String(weekKey) + 'T00:00:00');
+  const [H, M] = _pjHM(cfg.abreHora); ab.setHours(H, M, 0, 0);
+  const f = presencaJanelaFechamentoApos(ab, cfg);
+  f.setHours(0, 0, 0, 0);
+  return f;
+}
+function presencaFmtHora(h) { const [H, M] = _pjHM(h); return M ? String(H).padStart(2,'0') + ':' + String(M).padStart(2,'0') : String(H).padStart(2,'0') + 'h'; }
+function presencaJanelaTexto() {
+  const c = presencaJanelaCfg();
+  return 'de ' + PRESENCA_DIAS_SEMANA[c.abreDia] + ' ' + presencaFmtHora(c.abreHora) + ' até ' + PRESENCA_DIAS_SEMANA[c.fechaDia] + ' ' + presencaFmtHora(c.fechaHora);
+}
+let _presencaJanelaUnsub = null;
+function presencaJanelaAttachListener(pid) {
+  if (typeof db === 'undefined' || !db || !pid) return;
+  if (typeof _presencaJanelaUnsub === 'function') { try { _presencaJanelaUnsub(); } catch(e) {} }
+  _presencaJanelaUnsub = db.collection('peladas').doc(pid).collection('data').doc('presenca_janela')
+    .onSnapshot(doc => {
+      if (!doc.exists || !doc.data().cfg) return;
+      try { localStorage.setItem(presencaJanelaKey(pid), JSON.stringify(doc.data().cfg)); } catch(e) {}
+      _cachedPresenca = null;
+      if (typeof fbLoadPresenca === 'function') { try { fbLoadPresenca(pid); } catch(e) {} }
+      const ap = document.querySelector('.page.active');
+      if (ap && ap.id === 'page-presenca' && typeof renderPresencaTudo === 'function') renderPresencaTudo();
+      if (typeof renderPresencaCardHome === 'function') renderPresencaCardHome();
+    }, () => {});
+}
 const PRESENCA_LIMITE_LINHA   = 25;
 const PRESENCA_LIMITE_GOLEIRO = 5;
 const PRESENCA_INFO_FIXA = {
@@ -8687,7 +8770,7 @@ async function presencaProcessarAusenciasAutomatico() {
   if (!sincronizado) return;
 
   const resultado = await presencaTransaction((data) => {
-    if (data.weekKey !== weekKey) return { abort: true };
+    if (!presencaMesmaSemana(data.weekKey, weekKey)) return { abort: true };
     const jaMarcados = new Set((data.log || []).filter(l => l.action === 'faltou').map(l => l.playerId || l.name));
     let mudou = false;
     ['linha', 'goleiro'].forEach(origem => {
@@ -8730,7 +8813,16 @@ function getPresencaOverride() {
   if (!s) return null;
   try {
     const ov = JSON.parse(s);
-    if (ov.expiresAt && new Date() >= new Date(ov.expiresAt)) {
+    // Lista aberta manualmente ('on'): vale até o horário de fechamento configurado
+    // para aquela semana (acompanha a janela atual, mesmo que o admin mude depois).
+    let expira = ov.expiresAt ? new Date(ov.expiresAt) : null;
+    if (ov.status === 'on' && ov.weekKey) {
+      const cfg = presencaJanelaCfg();
+      const ab = new Date(presencaNormalizaKey(ov.weekKey) + 'T00:00:00');
+      const [H, M] = _pjHM(cfg.abreHora); ab.setHours(H, M, 0, 0);
+      expira = presencaJanelaFechamentoApos(ab, cfg);
+    }
+    if (expira && new Date() >= expira) {
       localStorage.removeItem(PRESENCA_OVERRIDE_KEY_FOR(pid));
       return null;
     }
@@ -8742,31 +8834,18 @@ function setPresencaOverride(weekKey, status) {
   const pid = getActivePeladaId();
   if (!pid) return;
   const now = new Date();
+  const cfg = presencaJanelaCfg();
   let expiresAt;
   if (status === 'on') {
-    // 🛡️ CORREÇÃO: overrides com status 'on' costumavam expirar só na próxima
-    // terça-feira às 08:00, então uma lista aberta manualmente (ex.: pela tela
-    // "Gerar Lista") ficava "presa" em 'on' pra sempre — mesmo passando das
-    // 22h de quarta, quando a lista deveria fechar automaticamente. Isso
-    // travava a opção de marcar jogadores ausentes, que só aparece com a
-    // lista fechada. Agora um override 'on' expira na mesma hora em que a
-    // janela automática fecharia (quarta-feira às 22:00), devolvendo o
-    // controle pra regra automática exatamente como aconteceria sem override.
-    const day = now.getDay(); // 0=dom...3=qua
-    let diasParaQuarta = (3 - day + 7) % 7;
-    if (diasParaQuarta === 0 && now.getHours() >= 22) diasParaQuarta = 7; // já passou das 22h de quarta → próxima quarta
-    expiresAt = new Date(now);
-    expiresAt.setDate(now.getDate() + diasParaQuarta);
-    expiresAt.setHours(22,0,0,0);
+    // 'on' manual expira quando a janela daquela semana fecharia sozinha.
+    const ab = new Date(presencaNormalizaKey(weekKey) + 'T00:00:00');
+    const [H, M] = _pjHM(cfg.abreHora); ab.setHours(H, M, 0, 0);
+    expiresAt = presencaJanelaFechamentoApos(ab, cfg);
+    if (expiresAt <= now) expiresAt = presencaJanelaFechamentoApos(presencaJanelaUltimaAbertura(now, cfg), cfg);
   } else {
-    // Override 'off' (fechamento manual/forçado): expira na próxima terça-feira
-    // real às 08:00 — depois disso a regra automática assume de volta.
-    const day = now.getDay();
-    let diasParaProximaTerca = (2 - day + 7) % 7;
-    if (diasParaProximaTerca === 0) diasParaProximaTerca = 7; // se hoje já é terça, pega a da semana seguinte
-    expiresAt = new Date(now);
-    expiresAt.setDate(now.getDate() + diasParaProximaTerca);
-    expiresAt.setHours(8,0,0,0);
+    // 'off' manual (fechamento forçado) expira na próxima abertura normal.
+    expiresAt = new Date(presencaJanelaUltimaAbertura(now, cfg));
+    expiresAt.setDate(expiresAt.getDate() + 7);
   }
   const override = { weekKey, status, expiresAt: expiresAt.toISOString() };
   localStorage.setItem(PRESENCA_OVERRIDE_KEY_FOR(pid), JSON.stringify(override));
@@ -8834,18 +8913,11 @@ function presencaOverrideAttachListener(pid) {
 function getPresencaWeekKey(d) {
   if (!d) {
     const ov = getPresencaOverride();
-    if (ov) return ov.weekKey;
+    if (ov) return presencaNormalizaKey(ov.weekKey);
   }
   const date = d ? new Date(d) : new Date();
-  // Clona e "recua" até a terça-feira mais recente que já passou das 08h
-  const day = date.getDay(); // 0=dom,1=seg,2=ter,3=qua...
-  const hour = date.getHours();
-  let diasDesdeTerca = (day - 2 + 7) % 7; // quantos dias desde a última terça
-  if (day === 2 && hour < 8) diasDesdeTerca = 7; // ainda é terça mas antes das 8h → semana anterior
-  const terca = new Date(date);
-  terca.setDate(date.getDate() - diasDesdeTerca);
-  terca.setHours(8,0,0,0);
-  return getLocalDateKey(terca);
+  // Chave da semana = data da abertura mais recente da janela (dia/hora configurados)
+  return getLocalDateKey(presencaJanelaUltimaAbertura(date));
 }
 
 // ============================================================
@@ -8897,11 +8969,9 @@ function getPresencaStatus(d) {
     if (ov) return ov.status;
   }
   const date = d ? new Date(d) : new Date();
-  const day = date.getDay(); // 2=terça, 3=quarta
-  const hour = date.getHours();
-  if (day === 2 && hour >= 8) return 'on';                 // terça desde as 8h
-  if (day === 3 && hour < 22) return 'on';                  // quarta até às 22h (fecha às 22:00)
-  return 'off';                                               // quinta a terça antes das 8h, e quarta após as 22h
+  const cfg = presencaJanelaCfg();
+  const abertura = presencaJanelaUltimaAbertura(date, cfg);
+  return date < presencaJanelaFechamentoApos(abertura, cfg) ? 'on' : 'off';
 }
 
 let _cachedPresenca = null;
@@ -8946,7 +9016,8 @@ async function presencaObterDadosFrescos() {
       if (doc.exists) {
         const data = doc.data().data;
         const weekKey = getPresencaWeekKey();
-        if (data && data.weekKey === weekKey) {
+        if (data && presencaMesmaSemana(data.weekKey, weekKey)) {
+          data.weekKey = weekKey;
           localStorage.setItem(PRESENCA_KEY_FOR(pid), JSON.stringify(data));
           data._pid = pid;
           _cachedPresenca = data;
@@ -8970,6 +9041,7 @@ function getPresenca() {
   const key = PRESENCA_KEY_FOR(pid);
   const s = localStorage.getItem(key);
   let data = s ? JSON.parse(s) : null;
+  if (data && data.weekKey !== weekKey && presencaMesmaSemana(data.weekKey, weekKey)) data.weekKey = weekKey;
 
   // Se não existe ainda, ou é de uma semana anterior (passou da terça 8h) → monta uma
   // versão vazia só para EXIBIÇÃO local (não grava na nuvem — ver nota abaixo).
@@ -9034,6 +9106,7 @@ async function presencaTransaction(mutatorFn) {
         const snap = await tx.get(ref);
         const weekKey = getPresencaWeekKey();
         let data = (snap.exists && snap.data().data) || null;
+        if (data && data.weekKey !== weekKey && presencaMesmaSemana(data.weekKey, weekKey)) data.weekKey = weekKey;
         if (!data || data.weekKey !== weekKey) {
           data = { weekKey, createdAt: new Date().toISOString(), info: presencaInfoPadrao(), linha: [], goleiro: [], espera: [], log: [] };
         }
@@ -9096,7 +9169,8 @@ async function fbLoadPresenca(peladaId) {
       const weekKey = getPresencaWeekKey();
       // Só aceita o que veio da nuvem se for da MESMA semana vigente —
       // senão deixa getPresenca() criar uma nova vazia localmente.
-      if (data && data.weekKey === weekKey) {
+      if (data && presencaMesmaSemana(data.weekKey, weekKey)) {
+        data.weekKey = weekKey;
         localStorage.setItem(PRESENCA_KEY_FOR(peladaId), JSON.stringify(data));
         data._pid = peladaId;
         _cachedPresenca = data;
@@ -9161,7 +9235,7 @@ function presencaNivelAdminPorNome(playerName) {
 async function presencaEntrar(playerId, playerName, position) {
   const sincronizado = await presencaAguardarSync();
   if (!sincronizado) { showAlert('Sincronizando…', '⏳ Ainda estamos carregando a lista da nuvem. Aguarde alguns segundos e tente novamente.'); return false; }
-  if (getPresencaStatus() !== 'on') { showAlert('Lista fechada', '⚠️ A lista de presença só pode ser editada de terça 08h até quarta 22h.'); return false; }
+  if (getPresencaStatus() !== 'on') { showAlert('Lista fechada', '⚠️ A lista de presença só pode ser editada ' + presencaJanelaTexto() + '.'); return false; }
 
   // 🛡️ BLINDAGEM: mesmo que a tela tenha mostrado esse perfil por engano (ex:
   // troca de conta, cache desatualizado), quem não é admin só pode entrar com
@@ -9257,7 +9331,7 @@ async function presencaEntrar(playerId, playerName, position) {
 async function presencaAdicionarConvidado(nomeConvidado, position, convidadoPorId, convidadoPorNome) {
   const sincronizado = await presencaAguardarSync();
   if (!sincronizado) { showAlert('Sincronizando…', '⏳ Ainda estamos carregando a lista da nuvem. Aguarde alguns segundos e tente novamente.'); return; }
-  if (getPresencaStatus() !== 'on') { showAlert('Lista fechada', '⚠️ A lista de presença só pode ser editada de terça 08h até quarta 22h.'); return; }
+  if (getPresencaStatus() !== 'on') { showAlert('Lista fechada', '⚠️ A lista de presença só pode ser editada ' + presencaJanelaTexto() + '.'); return; }
 
   const executorEmail = getPresencaEmail();
   const meuUid = getPresencaUid();
@@ -9331,7 +9405,7 @@ async function presencaSair(origem, index) {
   const sincronizado = await presencaAguardarSync();
   if (!sincronizado) { showAlert('Sincronizando…', '⏳ Ainda estamos carregando a lista da nuvem. Aguarde alguns segundos e tente novamente.'); return false; }
   const statusAtual = getPresencaStatus();
-  if (statusAtual !== 'on') { showAlert('Lista fechada', '⚠️ A lista de presença só pode ser editada de terça 08h até quarta 22h.'); return false; }
+  if (statusAtual !== 'on') { showAlert('Lista fechada', '⚠️ A lista de presença só pode ser editada ' + presencaJanelaTexto() + '.'); return false; }
 
   // Identifica o alvo pelo estado ATUAL na tela (o índice pode ter mudado no
   // servidor entre o clique e a gravação — a transação vai re-localizar essa
@@ -9371,9 +9445,9 @@ async function presencaSair(origem, index) {
     const entry = data[origem][idxFresh];
     data[origem].splice(idxFresh, 1);
 
-    // Penalidade: só aplica se for quarta-feira após as 18h (dia do jogo)
+    // Penalidade: só aplica no dia do jogo, após as 18h
     const agora = new Date();
-    const ehQuarta = agora.getDay() === 3;
+    const ehQuarta = agora.getDay() === presencaJanelaCfg().fechaDia; // dia do jogo
     const aposDezoito = agora.getHours() >= 18;
     let penalty = 0;
     if (origem !== 'espera' && ehQuarta && aposDezoito) {
@@ -9601,47 +9675,19 @@ async function presencaExecutarImportacao() {
 //   status='off' → ms até abrir  (terça  08:00)
 function presencaProximoEvento() {
   const now = new Date();
-  const day  = now.getDay(); // 0=dom,1=seg,2=ter,3=qua,4=qui,5=sex,6=sáb
-  const h    = now.getHours();
-  const m    = now.getMinutes();
-  const s    = now.getSeconds();
+  const cfg = presencaJanelaCfg();
   const status = getPresencaStatus();
+  const ultimaAb = presencaJanelaUltimaAbertura(now, cfg);
 
   if (status === 'on') {
-    // Está ON → conta até quarta-feira 22:00:00
-    // Descobre o próximo Wednesday
-    let target = new Date(now);
-    if (day === 3 && (h < 22)) {
-      // Ainda estamos na quarta antes das 22h — mesmo dia
-      target.setHours(22, 0, 0, 0);
-    } else if (day === 2) {
-      // Terça → próxima quarta
-      target.setDate(now.getDate() + 1);
-      target.setHours(22, 0, 0, 0);
-    } else {
-      // Outro dia (não deveria acontecer se status='on', mas fallback)
-      let daysToWed = (3 - day + 7) % 7 || 7;
-      target.setDate(now.getDate() + daysToWed);
-      target.setHours(22, 0, 0, 0);
-    }
+    // ON → conta até o fechamento configurado
+    let target = presencaJanelaFechamentoApos(ultimaAb, cfg);
+    if (target <= now) { const prox = new Date(ultimaAb); prox.setDate(prox.getDate() + 7); target = presencaJanelaFechamentoApos(prox, cfg); }
     return { label: 'Fecha em', ms: target - now, color: '#4ade80', bgColor: 'rgba(74,222,128,0.12)', borderColor: 'rgba(74,222,128,0.3)' };
-  } else {
-    // Está OFF → conta até terça-feira 08:00:00
-    let target = new Date(now);
-    let daysToTue = (2 - day + 7) % 7;
-    if (daysToTue === 0) {
-      // Hoje é terça — se antes das 8h, abre hoje; se depois, semana que vem
-      if (h < 8) {
-        daysToTue = 0;
-      } else {
-        daysToTue = 7;
-      }
-    }
-    // Se quarta após 22h → próxima terça
-    target.setDate(now.getDate() + daysToTue);
-    target.setHours(8, 0, 0, 0);
-    return { label: 'Abre em', ms: target - now, color: '#f87171', bgColor: 'rgba(248,113,113,0.12)', borderColor: 'rgba(248,113,113,0.3)' };
   }
+  // OFF → conta até a próxima abertura
+  const target = new Date(ultimaAb); target.setDate(target.getDate() + 7);
+  return { label: 'Abre em', ms: target - now, color: '#f87171', bgColor: 'rgba(248,113,113,0.12)', borderColor: 'rgba(248,113,113,0.3)' };
 }
 
 function presencaFormatCountdown(ms) {
@@ -9720,7 +9766,7 @@ function renderPresencaCardHome() {
   if (status === 'on') {
     // ON: neon verde pulsante
     statusEl.innerHTML = '<span class="presenca-dot" style="color:#4ade80;">●</span> <span style="color:#4ade80;font-size:13px;letter-spacing:2px;">ON</span>';
-    if (whenEl) whenEl.textContent = 'fecha quarta às 22:00';
+    if (whenEl) whenEl.textContent = 'fecha ' + PRESENCA_DIAS_SEMANA[presencaJanelaCfg().fechaDia] + ' às ' + presencaFmtHora(presencaJanelaCfg().fechaHora);
     if (card) {
       card.classList.add('presenca-open');
       card.style.background = 'linear-gradient(135deg, #04140a 0%, #0a2c15 40%, #04150a 100%)';
@@ -9729,7 +9775,7 @@ function renderPresencaCardHome() {
   } else {
     // OFF: tom vermelho apagado, sem animação
     statusEl.innerHTML = '<span style="color:#f87171;">●</span> <span style="color:#f87171;font-size:13px;letter-spacing:2px;">OFF</span>';
-    if (whenEl) whenEl.textContent = 'abre terça às 08:00';
+    if (whenEl) whenEl.textContent = 'abre ' + PRESENCA_DIAS_SEMANA[presencaJanelaCfg().abreDia] + ' às ' + presencaFmtHora(presencaJanelaCfg().abreHora);
     if (card) {
       card.classList.remove('presenca-open');
       card.style.background = 'linear-gradient(135deg, #140404 0%, #240a0a 40%, #150404 100%)';
@@ -9804,9 +9850,8 @@ function renderPresencaTudo() {
   if (weekLabel) {
     // 🗓️ weekKey guarda a TERÇA (início da janela de edição), mas o jogo em si
     // é sempre na QUARTA — então soma 1 dia pra mostrar a data certa do racha.
-    const d = new Date(data.weekKey + 'T00:00:00');
-    d.setDate(d.getDate() + 1);
-    weekLabel.textContent = 'semana de ' + d.toLocaleDateString('pt-BR');
+    const d = presencaDataJogo(data.weekKey);
+    weekLabel.textContent = 'jogo em ' + d.toLocaleDateString('pt-BR');
   }
   // 🔎 Linha de diagnóstico (temporária, ajuda a identificar dessincronização
   // entre dispositivos: se dois celulares mostrarem ID ou modo diferentes,
@@ -10001,7 +10046,7 @@ function renderPresencaCandidatosAusente(data) {
   if (!podeMarcar) {
     // Lista ainda está ABERTA (terça 8h a quarta 22h) — ainda não faz sentido
     // marcar ausência de ninguém, porque o jogo nem aconteceu ainda.
-    el.innerHTML = `<div style="font-size:12px;color:var(--text3);padding:6px 0;margin-bottom:6px;">⏰ Disponível depois que a lista fechar (quarta-feira às 22h).</div>`
+    el.innerHTML = `<div style="font-size:12px;color:var(--text3);padding:6px 0;margin-bottom:6px;">⏰ Disponível depois que a lista fechar (${PRESENCA_DIAS_SEMANA[presencaJanelaCfg().fechaDia]} às ${presencaFmtHora(presencaJanelaCfg().fechaHora)}).</div>`
       + (candidatos.length ? candidatos.map(entry => {
           const nomeLinha = entry.isGuest ? `${entry.name} (convidado de ${entry.guestOf})` : entry.name;
           return `<div style="display:flex;align-items:center;gap:8px;padding:8px 10px;border-radius:10px;background:var(--card);border:1px solid var(--border);opacity:0.5;">
@@ -10030,7 +10075,7 @@ function renderPresencaCandidatosAusente(data) {
 
 // ── Modal "Entrar na Lista" ──
 function abrirPresencaEntrar() {
-  if (getPresencaStatus() !== 'on') { showAlert('Lista fechada', '⚠️ A lista de presença só pode ser editada de terça 08h até quarta 22h.'); return; }
+  if (getPresencaStatus() !== 'on') { showAlert('Lista fechada', '⚠️ A lista de presença só pode ser editada ' + presencaJanelaTexto() + '.'); return; }
 
   const meuPerfil = (typeof getMyLinkedPlayer === 'function') ? getMyLinkedPlayer() : null;
 
@@ -10296,7 +10341,7 @@ function presencaSalvarCadastroRapido() {
 
 // ── Modal "Adicionar Convidado" ──
 function abrirPresencaConvidado() {
-  if (getPresencaStatus() !== 'on') { showAlert('Lista fechada', '⚠️ A lista de presença só pode ser editada de terça 08h até quarta 22h.'); return; }
+  if (getPresencaStatus() !== 'on') { showAlert('Lista fechada', '⚠️ A lista de presença só pode ser editada ' + presencaJanelaTexto() + '.'); return; }
 
   const meuPerfil = (typeof getMyLinkedPlayer === 'function') ? getMyLinkedPlayer() : null;
 
@@ -10452,12 +10497,11 @@ async function presencaMontarTextoCompartilhamento(usarSoDadosLocais) {
   const info = data.info;
   // 🗓️ Mesma correção: weekKey é a terça (janela de edição), mas o jogo é na
   // quarta — mostramos a data da quarta (dia real do racha) no texto compartilhado.
-  const d = new Date(data.weekKey + 'T00:00:00');
-  d.setDate(d.getDate() + 1);
+  const d = presencaDataJogo(data.weekKey);
   const dataFormatada = d.toLocaleDateString('pt-BR');
 
   let txt = `${EMOJI.bola} *LISTA DE PRESENÇA — LOS AMIGOS 2018* ${EMOJI.bola}\n`;
-  txt += `${EMOJI.calendario} Semana de ${dataFormatada}\n\n`;
+  txt += `${EMOJI.calendario} Jogo: ${PRESENCA_DIAS_SEMANA[d.getDay()]}, ${dataFormatada}\n\n`;
   if (info.localNovo) {
     txt += `🚨🚨 *ATENÇÃO — NOVO LOCAL!* 🚨🚨\n`;
     txt += `📍📍 *${String(info.local).toUpperCase()}* 📍📍\n\n`;
@@ -10605,7 +10649,7 @@ function presencaConfirmarGerarLista() {
   // Usa a própria data escolhida como "weekKey" (não precisa ser terça — é só a
   // referência da rodada). Isso permite testar agora mesmo sendo quarta, ou usar
   // outra data se o dia do futebol mudar no futuro.
-  const weekKey = dataStr;
+  const weekKey = presencaNormalizaKey(dataStr);
   setPresencaOverride(weekKey, presencaGerarStatusSel);
 
   const pid = getActivePeladaId();
@@ -23811,21 +23855,57 @@ function presencaAbrirEditarInfo() {
   if (!isAdmin) return;
   const d = getPresenca(); const i = (d && d.info) || presencaInfoPadrao();
   const esc = v => String(v == null ? '' : v).replace(/"/g, '&quot;');
+  const jc = presencaJanelaCfg();
+  const selDia = (id, atual) => `<select id="pjan-${id}Dia" style="flex:1.3;min-width:0;padding:11px 12px;border-radius:10px;border:1px solid var(--border);background:var(--card2,#222);color:var(--text);font-size:15px;">` + PRESENCA_DIAS_SEMANA.map((n, k) => `<option value="${k}" ${k === Number(atual) ? 'selected' : ''}>${n.charAt(0).toUpperCase() + n.slice(1)}</option>`).join('') + `</select>`;
   const campo = (id, rot, val, extra) => `<label style="display:block;font-size:11px;color:var(--text3);margin:10px 0 4px;">${rot}</label><input id="pinfo-${id}" value="${esc(val)}" ${extra||''} style="width:100%;box-sizing:border-box;padding:11px 12px;border-radius:10px;border:1px solid var(--border);background:var(--card2,#222);color:var(--text);font-size:15px;">`;
   document.getElementById('presenca-info-body').innerHTML = `
     <div style="font-family:'Bebas Neue',sans-serif;font-size:22px;letter-spacing:1px;">✏️ EDITAR INFORMAÇÕES DA LISTA</div>
-    <div style="font-size:12px;color:var(--text3);margin-top:2px;">Vale para esta semana e para as próximas listas.</div>
+    <div style="font-size:12px;color:var(--text3);margin-top:2px;">Vale para esta semana e para as próximas listas. O botão Salvar fica no fim.</div>
     ${campo('local','📍 Local',i.local)}
     ${campo('horario','🕗 Horário',i.horario)}
     ${campo('valor','💰 Valor (R$)',i.valor,'inputmode="decimal"')}
     ${campo('duracao','⏱️ Duração',i.duracao)}
     ${campo('pix','💳 Chave Pix',i.pix)}
+    <div style="margin-top:18px;padding-top:12px;border-top:1px solid var(--border);font-family:'Bebas Neue',sans-serif;font-size:18px;letter-spacing:1px;">⏰ ABERTURA E FECHAMENTO DA LISTA</div>
+    <div style="font-size:11px;color:var(--text3);margin-top:2px;">Repete toda semana. A contagem regressiva segue estes horários.</div>
+    <label style="display:block;font-size:11px;color:var(--text3);margin:10px 0 4px;">🟢 Abre em</label>
+    <div style="display:flex;gap:8px;">${selDia('abre', jc.abreDia)}<input type="time" id="pjan-abreHora" value="${jc.abreHora}" style="flex:1;min-width:0;padding:11px 12px;border-radius:10px;border:1px solid var(--border);background:var(--card2,#222);color:var(--text);font-size:15px;"></div>
+    <label style="display:block;font-size:11px;color:var(--text3);margin:10px 0 4px;">🔴 Fecha em (dia do jogo)</label>
+    <div style="display:flex;gap:8px;">${selDia('fecha', jc.fechaDia)}<input type="time" id="pjan-fechaHora" value="${jc.fechaHora}" style="flex:1;min-width:0;padding:11px 12px;border-radius:10px;border:1px solid var(--border);background:var(--card2,#222);color:var(--text);font-size:15px;"></div>
     <div style="display:flex;align-items:center;gap:10px;margin-top:14px;"><input type="checkbox" id="pinfo-novo" ${i.localNovo ? 'checked' : ''} style="width:22px;height:22px;flex:none;margin:0;padding:0;"><span style="font-size:13px;color:var(--text2);letter-spacing:0;text-transform:none;font-weight:600;line-height:1.3;">🚨 Destacar como NOVO LOCAL na mensagem do WhatsApp</span></div>
     <div style="display:flex;gap:8px;margin-top:16px;">
       <button class="btn btn-secondary" style="flex:1;" onclick="closeOverlay('presenca-info')">Cancelar</button>
       <button class="btn btn-primary" style="flex:1;" onclick="presencaSalvarInfo()">Salvar</button>
     </div>`;
   openOverlay('presenca-info');
+}
+// Troca a regra de abertura/fechamento sem perder a lista da semana: guarda a nova
+// regra (aparelho + nuvem), tira qualquer "semana forçada" e re-etiqueta a lista
+// atual com a chave da nova regra.
+async function presencaAplicarNovaJanela(cfg) {
+  const pid = getActivePeladaId();
+  const antigaKey = (getPresenca() || {}).weekKey; // lista vigente ANTES da troca
+  try { localStorage.setItem(presencaJanelaKey(pid), JSON.stringify(cfg)); } catch(e) {}
+  if (db && pid) { try { await db.collection('peladas').doc(pid).collection('data').doc('presenca_janela').set({ cfg, updatedAt: new Date().toISOString() }); } catch(e) {} }
+  clearPresencaOverride();
+  _cachedPresenca = null;
+  const novaKey = getPresencaWeekKey();
+  try {
+    if (appMode === 'firebase' && db && pid) {
+      const ref = db.collection('peladas').doc(pid).collection('data').doc('presenca');
+      await db.runTransaction(async (tx) => {
+        const snap = await tx.get(ref);
+        const d = snap.exists && snap.data().data;
+        if (d && d.weekKey !== novaKey && d.weekKey === antigaKey) { // só a lista que era a vigente
+          d.weekKey = novaKey;
+          tx.set(ref, { data: d, updatedAt: new Date().toISOString() });
+        }
+      });
+    }
+    const raw = localStorage.getItem(PRESENCA_KEY_FOR(pid));
+    if (raw) { const o = JSON.parse(raw); if (o && o.weekKey !== novaKey && o.weekKey === antigaKey) { o.weekKey = novaKey; localStorage.setItem(PRESENCA_KEY_FOR(pid), JSON.stringify(o)); } }
+  } catch(e) { console.warn('Falha ao reetiquetar a lista ao trocar a janela:', e); }
+  _cachedPresenca = null;
 }
 async function presencaSalvarInfo() {
   if (!isAdmin) return;
@@ -23836,6 +23916,11 @@ async function presencaSalvarInfo() {
   }
   const info = { local: g('local'), horario: g('horario'), valor, duracao: g('duracao'), pix: g('pix'), localNovo: document.getElementById('pinfo-novo').checked };
   const pid = getActivePeladaId();
+  const jan = { abreDia: Number(document.getElementById('pjan-abreDia').value), abreHora: document.getElementById('pjan-abreHora').value || '08:00',
+                fechaDia: Number(document.getElementById('pjan-fechaDia').value), fechaHora: document.getElementById('pjan-fechaHora').value || '22:00' };
+  const velha = presencaJanelaCfg();
+  const mudouJanela = ['abreDia','abreHora','fechaDia','fechaHora'].some(k => String(velha[k]) !== String(jan[k]));
+  if (mudouJanela) await presencaAplicarNovaJanela(jan);
   try { localStorage.setItem(presencaInfoKey(pid), JSON.stringify(info)); } catch(e) {}
   if (db && pid) { try { await db.collection('peladas').doc(pid).collection('data').doc('presenca_info').set({ info, updatedAt: new Date().toISOString() }); } catch(e) {} }
   const sinc = (typeof presencaAguardarSync === 'function') ? await presencaAguardarSync() : true;
