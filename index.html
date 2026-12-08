@@ -2613,12 +2613,13 @@ function dsCriarDesafio() {
     </div>
     <div id="presenca-debug-line" style="font-size:9px;color:var(--text3);opacity:0.6;margin-bottom:6px;"></div>
     <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;font-size:12px;color:var(--text2);">
-      <div>📍 <span style="font-size:10px;color:var(--text3);margin-right:2px;">Local</span> <strong id="presenca-info-local"></strong></div>
+      <div>📍 <span style="font-size:10px;color:var(--text3);margin-right:2px;">Local</span> <strong id="presenca-info-local"></strong> <span id="presenca-info-novo" style="display:none;background:#f5c518;color:#000;font-size:9px;font-weight:900;padding:1px 6px;border-radius:8px;margin-left:3px;">NOVO</span></div>
       <div>🕗 <span style="font-size:10px;color:var(--text3);margin-right:2px;">Horário</span> <strong id="presenca-info-horario"></strong></div>
       <div>💰 <span style="font-size:10px;color:var(--text3);margin-right:2px;">Valor</span> <strong id="presenca-info-valor"></strong></div>
       <div>⏱️ <span style="font-size:10px;color:var(--text3);margin-right:2px;">Duração</span> <strong id="presenca-info-duracao"></strong></div>
       <div style="grid-column:span 2;">💳 <span style="font-size:10px;color:var(--text3);margin-right:2px;">Pix</span> <strong id="presenca-info-pix"></strong>
         <button onclick="presencaCopiarPix()" style="margin-left:6px;background:rgba(255,255,255,0.1);border:none;color:var(--text2);font-size:10px;padding:2px 8px;border-radius:10px;cursor:pointer;">copiar</button>
+        <button id="presenca-editar-btn" onclick="presencaAbrirEditarInfo()" style="display:none;margin-left:6px;background:rgba(245,197,24,0.18);border:1px solid rgba(245,197,24,0.5);color:#f5c518;font-size:10px;font-weight:700;padding:2px 10px;border-radius:10px;cursor:pointer;">✏️ editar</button>
       </div>
     </div>
   </div>
@@ -3988,6 +3989,7 @@ function checkRestartSeasonInput() {
 <div class="overlay overlay-top" id="overlay-season-profile" onclick="if(event.target===this)closeOverlay('season-profile')"><div class="modal" id="season-profile-body"></div></div>
 <div class="overlay overlay-top" id="overlay-rk-criterios" onclick="if(event.target===this)closeOverlay('rk-criterios')"><div class="modal" id="rk-criterios-body"></div></div>
 <div class="overlay overlay-top" id="overlay-transfer-link" onclick="if(event.target===this)closeOverlay('transfer-link')"><div class="modal" id="transfer-link-body"></div></div>
+<div class="overlay overlay-top" id="overlay-presenca-info" onclick="if(event.target===this)closeOverlay('presenca-info')"><div class="modal" id="presenca-info-body"></div></div>
 <div class="overlay overlay-top" id="overlay-fim-temp" onclick="if(event.target===this)closeOverlay('fim-temp')"><div class="modal" id="fim-temp-body"></div></div>
 <div class="overlay overlay-top" id="overlay-tp-menu" onclick="if(event.target===this)closeOverlay('tp-menu')"><div class="modal" id="tp-menu-body"></div></div>
 <div class="overlay overlay-top" id="overlay-season-regras" onclick="if(event.target===this)closeOverlay('season-regras')"><div class="modal" id="season-regras-body"></div></div>
@@ -7998,6 +8000,7 @@ if (savedState) {
 let _presencaUnsub = null;
 
 function presencaAttachListener(pid) {
+  presencaInfoCarregarNuvem(pid);
   if (typeof _presencaUnsub === 'function') { try { _presencaUnsub(); } catch(e) {} }
   _presencaUnsub = db.collection('peladas').doc(pid).collection('data').doc('presenca')
     .onSnapshot(doc => {
@@ -8491,6 +8494,31 @@ const JERSEY_IMAGES = {
 //  • OFF (somente leitura): quinta-feira 00:00:00 → terça-feira 07:59:59
 //  • Reset automático: nova lista criada (ou a antiga limpa) toda terça às 08h.
 //    Se o admin já tiver limpado manualmente antes disso, simplesmente cria vazia.
+
+// ✏️ Informações da lista (local, horário, valor, duração, Pix) editáveis pelo admin.
+// O "padrão" fica salvo no aparelho e na nuvem; toda semana nova nasce com ele.
+function presencaInfoKey(pid) { return 'presenca_info_padrao_' + (pid || getActivePeladaId() || ''); }
+function presencaInfoPadrao() {
+  try {
+    const raw = localStorage.getItem(presencaInfoKey());
+    if (raw) { const o = JSON.parse(raw); if (o && o.local) return { ...PRESENCA_INFO_FIXA, ...o }; }
+  } catch(e) {}
+  return { ...PRESENCA_INFO_FIXA };
+}
+function presencaFmtValor(v) {
+  const n = Number(v);
+  if (isNaN(n)) return String(v);
+  return Number.isInteger(n) ? n + ',00' : n.toFixed(2).replace('.', ',');
+}
+async function presencaInfoCarregarNuvem(pid) {
+  if (!db || !pid) return;
+  try {
+    const doc = await db.collection('peladas').doc(pid).collection('data').doc('presenca_info').get();
+    if (doc.exists && doc.data().info) {
+      localStorage.setItem(presencaInfoKey(pid), JSON.stringify(doc.data().info));
+    }
+  } catch(e) {}
+}
 const PRESENCA_LIMITE_LINHA   = 25;
 const PRESENCA_LIMITE_GOLEIRO = 5;
 const PRESENCA_INFO_FIXA = {
@@ -8949,7 +8977,7 @@ function getPresenca() {
     data = {
       weekKey,
       createdAt: new Date().toISOString(),
-      info: { ...PRESENCA_INFO_FIXA },
+      info: presencaInfoPadrao(),
       linha: [],
       goleiro: [],
       espera: [],
@@ -9007,7 +9035,7 @@ async function presencaTransaction(mutatorFn) {
         const weekKey = getPresencaWeekKey();
         let data = (snap.exists && snap.data().data) || null;
         if (!data || data.weekKey !== weekKey) {
-          data = { weekKey, createdAt: new Date().toISOString(), info: { ...PRESENCA_INFO_FIXA }, linha: [], goleiro: [], espera: [], log: [] };
+          data = { weekKey, createdAt: new Date().toISOString(), info: presencaInfoPadrao(), linha: [], goleiro: [], espera: [], log: [] };
         }
         const result = mutatorFn(data) || {};
         outResult = result;
@@ -9437,7 +9465,7 @@ async function presencaLimparLista() {
 
   await presencaTransaction((data) => {
     data.linha = []; data.goleiro = []; data.espera = []; data.log = [];
-    data.info = { ...PRESENCA_INFO_FIXA };
+    data.info = presencaInfoPadrao();
     return { ok:true };
   });
 
@@ -9791,11 +9819,13 @@ function renderPresencaTudo() {
   }
 
   // ── Informações fixas ──
-  const info = data.info || PRESENCA_INFO_FIXA;
+  const info = data.info || presencaInfoPadrao();
   const setText = (id, val) => { const el = document.getElementById(id); if (el) el.textContent = val; };
   setText('presenca-info-local', info.local);
   setText('presenca-info-horario', info.horario);
-  setText('presenca-info-valor', 'R$ ' + info.valor + ',00');
+  setText('presenca-info-valor', 'R$ ' + presencaFmtValor(info.valor));
+  const _eb = document.getElementById('presenca-editar-btn'); if (_eb) _eb.style.display = isAdmin ? 'inline-block' : 'none';
+  const _nb = document.getElementById('presenca-info-novo'); if (_nb) _nb.style.display = info.localNovo ? 'inline-block' : 'none';
   setText('presenca-info-duracao', info.duracao);
   setText('presenca-info-pix', info.pix);
 
@@ -10428,9 +10458,13 @@ async function presencaMontarTextoCompartilhamento(usarSoDadosLocais) {
 
   let txt = `${EMOJI.bola} *LISTA DE PRESENÇA — LOS AMIGOS 2018* ${EMOJI.bola}\n`;
   txt += `${EMOJI.calendario} Semana de ${dataFormatada}\n\n`;
-  txt += `${EMOJI.local} Local: *${info.local}*\n`;
+  if (info.localNovo) {
+    txt += `🚨🚨 *ATENÇÃO — NOVO LOCAL!* 🚨🚨\n`;
+    txt += `📍📍 *${String(info.local).toUpperCase()}* 📍📍\n\n`;
+  }
+  if (!info.localNovo) txt += `${EMOJI.local} Local: *${info.local}*\n`;
   txt += `${EMOJI.relogio} Horário: *${info.horario}* (${info.duracao})\n`;
-  txt += `${EMOJI.dinheiro} Valor: *R$ ${info.valor},00*\n`;
+  txt += `${EMOJI.dinheiro} Valor: *R$ ${presencaFmtValor(info.valor)}*\n`;
   txt += `${EMOJI.cartao} Pix: ${info.pix}\n`;
   txt += `\n──────────────\n`;
 
@@ -10585,7 +10619,7 @@ function presencaConfirmarGerarLista() {
     data = {
       weekKey,
       createdAt: new Date().toISOString(),
-      info: { ...PRESENCA_INFO_FIXA },
+      info: presencaInfoPadrao(),
       linha: [], goleiro: [], espera: [], log: []
     };
   }
@@ -23770,5 +23804,46 @@ function fimtAcaoReiniciar() {
 }
 </script>
 
+
+<script>
+// ✏️ Editar informações da lista de presença (somente admin)
+function presencaAbrirEditarInfo() {
+  if (!isAdmin) return;
+  const d = getPresenca(); const i = (d && d.info) || presencaInfoPadrao();
+  const esc = v => String(v == null ? '' : v).replace(/"/g, '&quot;');
+  const campo = (id, rot, val, extra) => `<label style="display:block;font-size:11px;color:var(--text3);margin:10px 0 4px;">${rot}</label><input id="pinfo-${id}" value="${esc(val)}" ${extra||''} style="width:100%;box-sizing:border-box;padding:11px 12px;border-radius:10px;border:1px solid var(--border);background:var(--card2,#222);color:var(--text);font-size:15px;">`;
+  document.getElementById('presenca-info-body').innerHTML = `
+    <div style="font-family:'Bebas Neue',sans-serif;font-size:22px;letter-spacing:1px;">✏️ EDITAR INFORMAÇÕES DA LISTA</div>
+    <div style="font-size:12px;color:var(--text3);margin-top:2px;">Vale para esta semana e para as próximas listas.</div>
+    ${campo('local','📍 Local',i.local)}
+    ${campo('horario','🕗 Horário',i.horario)}
+    ${campo('valor','💰 Valor (R$)',i.valor,'inputmode="decimal"')}
+    ${campo('duracao','⏱️ Duração',i.duracao)}
+    ${campo('pix','💳 Chave Pix',i.pix)}
+    <div style="display:flex;align-items:center;gap:10px;margin-top:14px;"><input type="checkbox" id="pinfo-novo" ${i.localNovo ? 'checked' : ''} style="width:22px;height:22px;flex:none;margin:0;padding:0;"><span style="font-size:13px;color:var(--text2);letter-spacing:0;text-transform:none;font-weight:600;line-height:1.3;">🚨 Destacar como NOVO LOCAL na mensagem do WhatsApp</span></div>
+    <div style="display:flex;gap:8px;margin-top:16px;">
+      <button class="btn btn-secondary" style="flex:1;" onclick="closeOverlay('presenca-info')">Cancelar</button>
+      <button class="btn btn-primary" style="flex:1;" onclick="presencaSalvarInfo()">Salvar</button>
+    </div>`;
+  openOverlay('presenca-info');
+}
+async function presencaSalvarInfo() {
+  if (!isAdmin) return;
+  const g = id => (document.getElementById('pinfo-' + id).value || '').trim();
+  const valor = parseFloat(g('valor').replace(',', '.'));
+  if (!g('local') || !g('horario') || !g('duracao') || !g('pix') || isNaN(valor) || valor < 0) {
+    showAlert('Faltou preencher', 'Confira todos os campos. O valor precisa ser um número (ex: 17 ou 17,50).'); return;
+  }
+  const info = { local: g('local'), horario: g('horario'), valor, duracao: g('duracao'), pix: g('pix'), localNovo: document.getElementById('pinfo-novo').checked };
+  const pid = getActivePeladaId();
+  try { localStorage.setItem(presencaInfoKey(pid), JSON.stringify(info)); } catch(e) {}
+  if (db && pid) { try { await db.collection('peladas').doc(pid).collection('data').doc('presenca_info').set({ info, updatedAt: new Date().toISOString() }); } catch(e) {} }
+  const sinc = (typeof presencaAguardarSync === 'function') ? await presencaAguardarSync() : true;
+  if (sinc) { await presencaTransaction((data) => { data.info = { ...info }; return { ok: true }; }); }
+  closeOverlay('presenca-info');
+  renderPresencaTudo();
+  showMoveConfirmToast('✅ Informações da lista atualizadas!');
+}
+</script>
 </body>
 </html>
