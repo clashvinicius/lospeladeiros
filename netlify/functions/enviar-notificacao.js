@@ -12,6 +12,10 @@
 const { getApps, initializeApp, cert } = require('firebase-admin/app');
 const { getFirestore } = require('firebase-admin/firestore');
 const { getMessaging } = require('firebase-admin/messaging');
+const { getAuth } = require('firebase-admin/auth');
+
+// Quem pode mandar aviso para todos (mesmos administradores do app).
+const ADMIN_EMAILS = ['clashvinicius@gmail.com', 'rogerinho83.ram@gmail.com', 'cleitondivinopereira80@gmail.com', 'cledson.mr@gmail.com'];
 
 // Inicializa o Firebase Admin uma única vez (usando a chave de
 // serviço guardada como variável de ambiente no Netlify).
@@ -30,11 +34,20 @@ exports.handler = async (event) => {
     return { statusCode: 405, body: 'Method Not Allowed' };
   }
 
-  // Proteção simples: só aceita o pedido se vier com a chave secreta certa.
-  // Isso evita que qualquer pessoa de fora chame essa function e
-  // mande notificação pra todo mundo sem autorização.
-  const chaveEnviada = event.headers['x-admin-key'];
-  if (!chaveEnviada || chaveEnviada !== process.env.ADMIN_NOTIFY_KEY) {
+  // Proteção: só aceita pedido de um administrador logado no app.
+  // O app manda o "crachá" (token do Firebase) e conferimos aqui quem é.
+  const auth = event.headers['authorization'] || event.headers['Authorization'] || '';
+  const idToken = auth.startsWith('Bearer ') ? auth.slice(7) : '';
+  if (!idToken) {
+    return { statusCode: 401, body: JSON.stringify({ erro: 'Não autorizado' }) };
+  }
+  try {
+    const decoded = await getAuth().verifyIdToken(idToken);
+    const email = String(decoded.email || '').toLowerCase();
+    if (!decoded.email_verified || !ADMIN_EMAILS.includes(email)) {
+      return { statusCode: 403, body: JSON.stringify({ erro: 'Apenas administradores podem enviar avisos' }) };
+    }
+  } catch (e) {
     return { statusCode: 401, body: JSON.stringify({ erro: 'Não autorizado' }) };
   }
 

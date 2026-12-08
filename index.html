@@ -21521,18 +21521,18 @@ function setAvisoUrgencia(nivel) {
   });
 }
 
-// ⚠️ TROQUE este valor por uma senha secreta sua (qualquer texto, sem espaços).
-// O MESMO valor precisa ser cadastrado no Netlify como variável de ambiente
-// chamada ADMIN_NOTIFY_KEY. Isso evita que estranhos consigam mandar
-// notificação pra todos os jogadores só descobrindo o endereço da function.
-const NETLIFY_NOTIFY_KEY = '07332fc7918b376d2d0c6f58';
+// 🔐 Segurança: o pedido vai com o "crachá" (token) do administrador logado.
+// A function confere no Firebase quem é a pessoa — não existe mais senha escrita no código.
 
 // Chama a Netlify Function que realmente dispara o push (substitui a
 // necessidade de uma Cloud Function paga do Firebase).
 async function dispararPushNetlify(peladaId, title, body) {
+  const usuario = (typeof fbAuth !== 'undefined' && fbAuth) ? fbAuth.currentUser : null;
+  if (!usuario) throw new Error('Entre com sua conta de administrador para enviar avisos.');
+  const idToken = await usuario.getIdToken();
   const resp = await fetch('/.netlify/functions/enviar-notificacao', {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json', 'x-admin-key': NETLIFY_NOTIFY_KEY },
+    headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + idToken },
     body: JSON.stringify({ peladaId, title, body })
   });
   if (!resp.ok) {
