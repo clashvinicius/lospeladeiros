@@ -3046,8 +3046,10 @@ function dsCriarDesafio() {
       </div>
       <div style="padding:16px;display:flex;flex-direction:column;gap:10px;">
         <div style="font-size:12px;color:var(--text3);line-height:1.5;">
-          Um backup automático já roda toda quarta-feira à noite. Você também pode fazer um agora mesmo, ou ver/restaurar backups salvos.
+          Um backup automático roda toda semana, às 23h, no dia que você escolher abaixo. Você também pode fazer um agora mesmo, ou ver/restaurar backups salvos.
         </div>
+        <div style="display:flex;align-items:center;gap:8px;font-size:13px;color:var(--text);"><span style="flex:1;white-space:nowrap;">📅 Dia do backup</span>
+          <select id="backup-dia-sel" onchange="backupDiaSalvar(this.value)" class="admin-only" style="padding:8px 10px;border-radius:8px;border:1px solid var(--border);background:var(--card2);color:var(--text);font-size:14px;"></select></div>
         <button class="btn btn-block" style="background:rgba(0,200,83,0.15);border:1px solid rgba(0,200,83,0.4);color:#34d399;" onclick="fazerBackupManual()">💾 Fazer Backup Agora</button>
         <button class="btn btn-block" style="background:rgba(255,255,255,0.06);border:1px solid var(--border);color:var(--text);" onclick="mostrarBackupsUI()">📂 Ver / Restaurar Backups</button>
         <button class="btn btn-block" style="background:rgba(255,255,255,0.06);border:1px solid var(--border);color:var(--text);" onclick="definirSenhaAdmin()">🔑 Definir/Trocar Senha Administrativa</button>
@@ -3067,6 +3069,7 @@ function dsCriarDesafio() {
         <div style="font-size:12px;color:var(--text3);line-height:1.5;">
           Zera de uma vez o <strong style="color:var(--text);">Ranking Geral</strong>, a <strong style="color:var(--text);">Muralha</strong> (goleiros), os <strong style="color:var(--text);">Artilheiros</strong> e o <strong style="color:var(--text);">Histórico de Partidas</strong>. Use no início de uma nova temporada/ano.
         </div>
+        <button class="btn btn-block admin-only" style="background:rgba(0,200,83,0.15);border:1px solid rgba(0,200,83,0.4);color:#34d399;" onclick="openIniciarTemporada()">🚀 Iniciar Temporada (nome e datas)</button>
         <button class="btn btn-danger btn-block" onclick="openOverlay('clear-ranking')">🔄 Reiniciar Temporada</button>
       </div>
     </div>
@@ -3148,8 +3151,7 @@ function dsCriarDesafio() {
       <button type="button" class="search-clear" onclick="clearPlayerSearch();">✕</button>
     </div>
     <div id="players-action-btns" style="display:flex;gap:8px; overflow:hidden; transition:max-height 0.2s ease, opacity 0.15s ease, margin 0.2s ease; max-height:60px;">
-      <button class="btn btn-primary admin-only" style="flex:3;" onclick="openAddPlayer()">+ Cadastrar Novo Jogador</button>
-      <button class="btn admin-only" style="flex:1;background:linear-gradient(135deg,#059669,#047857);color:#fff;white-space:nowrap;padding:11px 10px;" onclick="gerarConviteNovo()" title="Gerar link para novo jogador se cadastrar">🔗 Convite</button>
+      <button class="btn btn-primary admin-only" style="flex:1;" onclick="openAddPlayer()">+ Cadastrar Novo Jogador</button>
     </div>
   </div>
  
@@ -3989,6 +3991,7 @@ function checkRestartSeasonInput() {
 <div class="overlay overlay-top" id="overlay-season-profile" onclick="if(event.target===this)closeOverlay('season-profile')"><div class="modal" id="season-profile-body"></div></div>
 <div class="overlay overlay-top" id="overlay-rk-criterios" onclick="if(event.target===this)closeOverlay('rk-criterios')"><div class="modal" id="rk-criterios-body"></div></div>
 <div class="overlay overlay-top" id="overlay-transfer-link" onclick="if(event.target===this)closeOverlay('transfer-link')"><div class="modal" id="transfer-link-body"></div></div>
+<div class="overlay overlay-top" id="overlay-iniciar-temp" onclick="if(event.target===this)closeOverlay('iniciar-temp')"><div class="modal" id="iniciar-temp-body"></div></div>
 <div class="overlay overlay-top" id="overlay-presenca-info" onclick="if(event.target===this)closeOverlay('presenca-info')"><div class="modal" id="presenca-info-body"></div></div>
 <div class="overlay overlay-top" id="overlay-fim-temp" onclick="if(event.target===this)closeOverlay('fim-temp')"><div class="modal" id="fim-temp-body"></div></div>
 <div class="overlay overlay-top" id="overlay-tp-menu" onclick="if(event.target===this)closeOverlay('tp-menu')"><div class="modal" id="tp-menu-body"></div></div>
@@ -13658,7 +13661,7 @@ function renderRanking() {
   adm.className = 'rk-adminbar admin-only';
   adm.innerHTML = nightResetBtn.replace('class="period-pill admin-only"','class="rk-mini"').replace(/ style="[^"]*"/,'') +
     (rankingPeriod !== 'night' && !seasonGetConfig(getActivePeladaId()).valePremio ? `<button class="rk-mini ${_rankTempPreview ? 'on' : ''}" onclick="seasonTogglePreviaRanking()">👁️ Prévia Temporada</button>` : '') +
-    (rankingPeriod !== 'night' ? `<button class="rk-mini" onclick="openFimTemporada()">🏁 Encerrar Temporada</button>` : '') +
+    (rankingPeriod !== 'night' ? `<button class="rk-mini" onclick="openFimTemporada()">🏁 Encerrar Temporada</button><button class="rk-mini" onclick="openIniciarTemporada()">🚀 Iniciar Temporada</button>` : '') +
     `<button class="rk-mini rk-mini-red" onclick="openOverlay('clear-ranking')">🗑️ Limpar</button>`;
   renderLigaFiltroBar();
   if (typeof applyPermissions === 'function') applyPermissions();
@@ -13776,6 +13779,7 @@ async function fbSaveNightStats(peladaId, dateKey, stats) {
 // ════════════════════════════════════════════════════════════
 const SEASON_DEFAULT_CFG = {
   versao: 1,
+  temporada: { nome: 'Temporada 1/2027', inicio: '2027-01-07', fim: '2027-07-01' }, // nome e datas que aparecem no regulamento
   diaJogo: 4, // dia do jogo: 0=dom ... 3=quarta, 4=quinta (as noites e o calendário das fases seguem este dia)
   valePremio: false, // piloto: registra e calcula, mas NADA entra no ranking/ligas/prêmios
   minJogosFase: 12, minPartidasNoite: 5, minPontosNoite: 1,
@@ -13823,6 +13827,7 @@ function seasonGetConfig(pid) {
     const antigo = [0, 4, 12, 22, 35, 55, 85], novo = [0, 4, 12, 24, 42, 75, 90];
     if (salvo.degraus && salvo.degraus.length === 7 && salvo.degraus.every((d, i) => d.pontos === antigo[i])) salvo.degraus.forEach((d, i) => { d.pontos = novo[i]; });
   } catch (e) {}
+  if (!salvo.temporada) salvo.temporada = JSON.parse(JSON.stringify(SEASON_DEFAULT_CFG.temporada));
   // Jogo mudou de quarta para quinta: configs salvas antes não têm "diaJogo". Passa para quinta e avança 1 dia só as
   // datas das fases que caem numa quarta (o início da 1ª fase fica como está, para não perder noites já registradas).
   try {
@@ -14863,6 +14868,10 @@ function openSeasonRegras(cfgBase) {
   document.getElementById('season-regras-body').innerHTML = `
     <div style="display:flex;align-items:center;gap:10px;"><div style="flex:1;font-size:17px;font-weight:800;color:var(--text);">⚙️ Regras da temporada</div>
       <button class="btn btn-outline btn-sm" onclick="closeOverlay('season-regras')">Fechar</button></div>
+    ${sec('TEMPORADA (aparece no regulamento)')}
+    <div style="display:flex;flex-direction:column;gap:6px;font-size:13px;color:var(--text);">
+      <div style="display:flex;align-items:center;gap:8px;"><span style="width:62px;">Nome</span><input id="sr-tn" value="${seasonEsc((cfg.temporada || {}).nome || '')}" maxlength="30" style="flex:1;min-width:0;padding:6px;border-radius:8px;border:1px solid var(--border);background:var(--card2);color:var(--text);font-size:14px;"></div>
+      <div style="display:flex;align-items:center;gap:6px;"><span style="width:62px;">Período</span><input type="date" id="sr-ti" value="${(cfg.temporada || {}).inicio || ''}" style="flex:1;min-width:0;padding:6px;border-radius:8px;border:1px solid var(--border);background:var(--card2);color:var(--text);font-size:14px;"><span>a</span><input type="date" id="sr-tf" value="${(cfg.temporada || {}).fim || ''}" style="flex:1;min-width:0;padding:6px;border-radius:8px;border:1px solid var(--border);background:var(--card2);color:var(--text);font-size:14px;"></div></div>
     ${sec('TEMPORADA VALE PRÊMIO')}
     <label style="display:flex;gap:10px;align-items:flex-start;font-size:13px;color:var(--text);">
       <input type="checkbox" id="sr-vale" ${cfg.valePremio ? 'checked' : ''} style="margin-top:3px;">
@@ -14900,6 +14909,10 @@ function seasonRegrasLer() {
   };
   const nm = (id, nome) => { const s = v(id).trim(); if (!s) throw new Error(nome + ': o nome não pode ficar vazio'); return s; };
   try {
+    cfg.temporada = { nome: v('sr-tn').trim(), inicio: v('sr-ti'), fim: v('sr-tf') };
+    if (!cfg.temporada.nome) throw new Error('Temporada: preencha o nome (ex: Temporada 1/2027)');
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(cfg.temporada.inicio) || !/^\d{4}-\d{2}-\d{2}$/.test(cfg.temporada.fim)) throw new Error('Temporada: preencha as duas datas');
+    if (cfg.temporada.inicio > cfg.temporada.fim) throw new Error('Temporada: a data inicial é depois da final');
     cfg.valePremio = document.getElementById('sr-vale').checked;
     cfg.minJogosFase = Math.round(n('sr-minj', 'Jogos mínimos na fase'));
     cfg.minPartidasNoite = Math.round(n('sr-minp', 'Partidas mínimas na noite'));
@@ -14957,6 +14970,7 @@ function seasonRegrasRestaurar() {
   showAlert('Restaurar valores propostos?', 'Degraus, ligas, mínimos e datas das fases voltam aos valores propostos. A chave "vale prêmio" continua como está. Nada é salvo até você tocar em "Salvar regras".', () => {
     const padrao = JSON.parse(JSON.stringify(SEASON_DEFAULT_CFG));
     padrao.valePremio = seasonGetConfig(getActivePeladaId()).valePremio;
+    padrao.temporada = seasonGetConfig(getActivePeladaId()).temporada;
     openSeasonRegras(padrao);
   });
 }
@@ -20098,7 +20112,7 @@ async function saveEditStats() {
         <div style="width:36px;height:36px;background:#00c853;border-radius:10px;display:flex;align-items:center;justify-content:center;font-size:18px;">📋</div>
         <div>
           <div style="font-family:'Bebas Neue',sans-serif;font-size:20px;letter-spacing:2px;color:#fff;">REGRAS LOS AMIGOS</div>
-          <div style="font-size:10px;color:#00c853;font-weight:700;letter-spacing:2px;">TEMPORADA 2/2026</div>
+          <div id="rg-temp-head" style="font-size:10px;color:#00c853;font-weight:700;letter-spacing:2px;">TEMPORADA 1/2027</div>
         </div>
       </div>
       <div style="display:flex;align-items:center;gap:8px;">
@@ -20426,7 +20440,7 @@ async function saveEditStats() {
         <!-- ── RODAPÉ ── -->
         <div class="rg-footer">
           <div class="rg-footer-logo">LOS <span>AMIGOS</span></div>
-          <div class="rg-footer-note">Temporada 2/2026 · 1ª Quarta de Julho → Última Quarta de Dezembro<br>Sujeito a alterações pelo administrador</div>
+          <div class="rg-footer-note"><span id="rg-temp-rodape">Temporada 1/2027</span><br>Sujeito a alterações pelo administrador</div>
         </div>
 
       </div>
@@ -20435,8 +20449,21 @@ async function saveEditStats() {
 </div>
 
 <script>
+// Nome e período da temporada (vêm de ⚙️ Regras da temporada / 🚀 Iniciar Temporada)
+function rgTemporadaInfo() {
+  let t = null; try { t = seasonGetConfig().temporada; } catch (e) {}
+  t = t || { nome: 'Temporada', inicio: '', fim: '' };
+  const f = k => { const p = String(k || '').split('-'); return p.length === 3 ? p[2] + '/' + p[1] + '/' + p[0] : ''; };
+  return { nome: t.nome, inicio: f(t.inicio), fim: f(t.fim), periodo: t.inicio && t.fim ? f(t.inicio) + ' → ' + f(t.fim) : '' };
+}
+function rgAtualizarTemporada() {
+  const i = rgTemporadaInfo();
+  const h = document.getElementById('rg-temp-head'); if (h) h.textContent = String(i.nome).toUpperCase();
+  const r = document.getElementById('rg-temp-rodape'); if (r) r.textContent = i.nome + (i.periodo ? ' · ' + i.periodo : '');
+}
 function abrirRegras() {
   var el = document.getElementById('overlay-regras');
+  rgAtualizarTemporada();
   if (el) { el.style.display = 'flex'; }
 }
 function fecharRegras() {
@@ -20553,7 +20580,7 @@ async function gerarDataUrlDoBloco(bloco) {
 
     <!-- RODAPÉ -->
     <div style="text-align:center;margin-top:14px;padding-top:10px;border-top:1px solid rgba(255,255,255,0.07);font-size:10px;color:rgba(255,255,255,0.5);letter-spacing:0.5px;">
-      ⚽ ${peladaName} · Regulamento Oficial Temporada 2/2026 · Bloco ${bloco.id} de ${RG_SHARE_BLOCOS.length}
+      ⚽ ${peladaName} · Regulamento Oficial ${rgTemporadaInfo().nome} · Bloco ${bloco.id} de ${RG_SHARE_BLOCOS.length}
     </div>`;
 
   document.body.appendChild(container);
@@ -23386,8 +23413,9 @@ document.addEventListener('DOMContentLoaded', () => {
   function semanaAtualLabel(d) {
     const data = new Date(d);
     // Se ainda não passou de quarta 23h nesta semana, conta como a semana anterior
-    const diaSemana = data.getDay(); // 0=dom, 3=qua
-    const passouQuarta23h = (diaSemana > 3) || (diaSemana === 3 && data.getHours() >= 23);
+    const dia = backupDiaGet(); // dia escolhido no app (0=dom ... 4=quinta)
+    const diaSemana = data.getDay();
+    const passouQuarta23h = (diaSemana > dia) || (diaSemana === dia && data.getHours() >= 23);
     const referencia = new Date(data);
     if (!passouQuarta23h) referencia.setDate(referencia.getDate() - 7);
     const ano = referencia.getFullYear();
@@ -23465,6 +23493,7 @@ document.addEventListener('DOMContentLoaded', () => {
     const pid = getActivePeladaId();
     if (!pid) return;
     const agora = new Date();
+    try { await backupDiaCarregarNuvem(); } catch (e) {}
     const labelEsperado = semanaAtualLabel(agora);
     const ultimoFeito = localStorage.getItem(_backupKey());
     if (ultimoFeito === labelEsperado) return; // já fizemos o backup desta semana
@@ -23537,7 +23566,7 @@ document.addEventListener('DOMContentLoaded', () => {
   window.mostrarBackupsUI = async function () {
     const lista = await listarBackups();
     if (!lista || lista.length === 0) {
-      alert('Nenhum backup encontrado ainda.\n\nUm backup automático é feito toda quarta-feira, ou você pode criar um agora em "💾 Fazer Backup Agora".');
+      alert('Nenhum backup encontrado ainda.\n\nUm backup automático é feito toda semana (dia escolhido em Configurações), ou você pode criar um agora em "💾 Fazer Backup Agora".');
       return;
     }
     const texto = lista.map((b, i) => {
@@ -23634,6 +23663,10 @@ const FIMT_PREMIADOS = { linha: 10, goleiros: 2 };
 let _fimtBlobs = {}, _fimtUrls = {};
 
 function fimtTemporada(ref) {
+  try {
+    const t = seasonGetConfig().temporada, m = t && /(\d+)\s*\/\s*(\d{4})/.exec(t.nome || '');
+    if (!ref && m) { const sem = String(m[1]).padStart(2, '0'), ano = Number(m[2]); return { id: ano + '-' + sem, sem, ano, label: t.nome, curto: sem + '/' + String(ano).slice(2) }; }
+  } catch (e) {}
   const d = ref || new Date(), ano = d.getFullYear(), sem = d.getMonth() < 6 ? '01' : '02';
   return { id: ano + '-' + sem, sem, ano, label: 'Temporada ' + sem + '/' + ano, curto: sem + '/' + String(ano).slice(2) };
 }
@@ -23971,6 +24004,68 @@ async function presencaSalvarInfo() {
   closeOverlay('presenca-info');
   renderPresencaTudo();
   showMoveConfirmToast('✅ Informações da lista atualizadas!');
+}
+</script>
+
+<script>
+// ===== Backup: dia da semana configurável =====
+function backupDiaKey(pid) { return 'pelada_' + (pid || getActivePeladaId() || 'default') + '_backup_dia'; }
+function backupDiaGet() {
+  try { const v = localStorage.getItem(backupDiaKey()); if (v !== null && v !== '') { const n = Number(v); if (n >= 0 && n <= 6) return n; } } catch (e) {}
+  return 4; // padrão: quinta
+}
+async function backupDiaCarregarNuvem() {
+  const pid = getActivePeladaId();
+  if (typeof db === 'undefined' || !db || !pid) return;
+  const doc = await db.collection('peladas').doc(pid).collection('data').doc('backup_cfg').get();
+  if (doc.exists && doc.data().dia !== undefined) { try { localStorage.setItem(backupDiaKey(pid), String(doc.data().dia)); } catch (e) {} }
+}
+async function backupDiaSalvar(v) {
+  const n = Number(v), pid = getActivePeladaId();
+  try { localStorage.setItem(backupDiaKey(pid), String(n)); } catch (e) {}
+  if (typeof db !== 'undefined' && db && pid) { try { await db.collection('peladas').doc(pid).collection('data').doc('backup_cfg').set({ dia: n, updatedAt: new Date().toISOString() }); } catch (e) {} }
+  if (typeof showMoveConfirmToast === 'function') showMoveConfirmToast('✅ Backup automático: toda ' + PRESENCA_DIAS_SEMANA[n] + ' às 23h');
+}
+function backupDiaPreencher() {
+  const sel = document.getElementById('backup-dia-sel'); if (!sel) return;
+  const atual = backupDiaGet();
+  sel.innerHTML = PRESENCA_DIAS_SEMANA.map((d, k) => `<option value="${k}" ${k === atual ? 'selected' : ''}>${d.charAt(0).toUpperCase() + d.slice(1)}</option>`).join('');
+  backupDiaCarregarNuvem().then(() => { sel.value = String(backupDiaGet()); }).catch(() => {});
+}
+setInterval(() => { const sel = document.getElementById('backup-dia-sel'); if (sel && sel.offsetParent !== null && !sel.dataset.pronto) { sel.dataset.pronto = '1'; backupDiaPreencher(); } }, 1500);
+
+// ===== 🚀 Iniciar Temporada =====
+function openIniciarTemporada() {
+  if (!isAdmin) return;
+  const t = seasonGetConfig().temporada || SEASON_DEFAULT_CFG.temporada;
+  const el = document.getElementById('overlay-iniciar-temp'); if (!el) return;
+  const estilo = 'width:100%;box-sizing:border-box;padding:11px 12px;border-radius:10px;border:1px solid var(--border);background:var(--card2,#222);color:var(--text);font-size:15px;';
+  document.getElementById('iniciar-temp-body').innerHTML = `
+    <div style="font-family:'Bebas Neue',sans-serif;font-size:22px;letter-spacing:1px;">🚀 INICIAR TEMPORADA</div>
+    <div style="font-size:12px;color:var(--text3);margin-top:2px;">Define o nome e o período da temporada. Esses dados aparecem no regulamento e no histórico.</div>
+    <label style="display:block;font-size:11px;color:var(--text3);margin:12px 0 4px;">Nome da temporada</label>
+    <input id="it-nome" value="${seasonEsc(t.nome)}" maxlength="30" style="${estilo}">
+    <label style="display:block;font-size:11px;color:var(--text3);margin:12px 0 4px;">🟢 Data de início</label>
+    <input id="it-ini" type="date" value="${t.inicio}" style="${estilo}">
+    <label style="display:block;font-size:11px;color:var(--text3);margin:12px 0 4px;">🔴 Data de fim</label>
+    <input id="it-fim" type="date" value="${t.fim}" style="${estilo}">
+    <div style="font-size:11px;color:var(--text3);margin-top:10px;line-height:1.4;">As datas das fases (piloto, 1, 2 e 3) continuam em ⚙️ Regras da temporada.</div>
+    <div style="display:flex;gap:8px;margin-top:16px;"><button class="btn btn-secondary" style="flex:1;" onclick="closeOverlay('iniciar-temp')">Cancelar</button>
+      <button class="btn btn-primary" style="flex:1;" onclick="salvarIniciarTemporada()">Iniciar</button></div>`;
+  openOverlay('iniciar-temp');
+}
+async function salvarIniciarTemporada() {
+  if (!isAdmin) return;
+  const nome = document.getElementById('it-nome').value.trim(), ini = document.getElementById('it-ini').value, fim = document.getElementById('it-fim').value;
+  if (!nome || !ini || !fim) { showAlert('Faltou preencher', 'Preencha o nome e as duas datas.'); return; }
+  if (ini > fim) { showAlert('Confira as datas', 'A data de início é depois da data de fim.'); return; }
+  const pid = getActivePeladaId(), cfg = seasonGetConfig(pid);
+  cfg.temporada = { nome, inicio: ini, fim };
+  await seasonSalvarConfig(pid, cfg);
+  closeOverlay('iniciar-temp');
+  rgAtualizarTemporada();
+  if (typeof renderTemporada === 'function') { try { renderTemporada(); } catch (e) {} }
+  showMoveConfirmToast('✅ ' + nome + ' iniciada');
 }
 </script>
 </body>
