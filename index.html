@@ -12830,22 +12830,23 @@ function endMatch() {
   let nightStats = JSON.parse(localStorage.getItem(todayKey) || '{}');
 
   const allMatchPlayers = [...matchState.homePlayers, ...matchState.awayPlayers];
+  const deltaNoite = {}; // só o que ESTA partida acrescenta (usado para somar na nuvem sem sobrescrever outro aparelho)
   allMatchPlayers.forEach(id => {
     if (!nightStats[id]) nightStats[id] = { games:0, wins:0, draws:0, losses:0, goals:0 };
+    const dl = deltaNoite[id] = { games:1, wins:0, draws:0, losses:0, goals:0 };
     nightStats[id].games++;
     const inHome = matchState.homePlayers.includes(id);
-    if (isDraw)          nightStats[id].draws++;
-    else if (homeWins === inHome) nightStats[id].wins++;
-    else                 nightStats[id].losses++;
+    if (isDraw)          { nightStats[id].draws++;  dl.draws = 1; }
+    else if (homeWins === inHome) { nightStats[id].wins++;   dl.wins = 1; }
+    else                 { nightStats[id].losses++; dl.losses = 1; }
   });
   // Gols da noite
   matchState.events.forEach(e => {
-    if (e.type === 'goal' && nightStats[e.playerId]) nightStats[e.playerId].goals++;
+    if (e.type === 'goal' && nightStats[e.playerId]) { nightStats[e.playerId].goals++; if (deltaNoite[e.playerId]) deltaNoite[e.playerId].goals++; }
   });
   localStorage.setItem(todayKey, JSON.stringify(nightStats));
   purgeOldNightStats(getActivePeladaId() || 'local');
-  fbSaveNightStats(getActivePeladaId() || 'local', getNoiteKey(), nightStats);
-  seasonRegistrarNoite(getActivePeladaId() || 'local', getNoiteKey(), nightStats); // 🏆 Fases da Temporada (dado bruto da noite)
+  nightStatsGravarSeguro(getActivePeladaId() || 'local', getNoiteKey(), nightStats, deltaNoite); // 🏆 Fases da Temporada (dado bruto da noite)
   // ── FIM STATS DA NOITE ─────────────────────────────────────
 
   // Atualizar stats (AQUI ACONTECE A MÁGICA DA INATIVIDADE)
@@ -13766,6 +13767,39 @@ function setRankingPeriod(p) { rankingPeriod = p; renderRanking(); }
 // essa informação e a aba "Última Noite" aparecia vazia ou desatualizada.
 // Agora replicamos pra nuvem, igual já é feito com a lista de presença.
 // ════════════════════════════════════════════════════════════
+// Grava os números da noite SOMANDO na nuvem (transação) em vez de sobrescrever: se dois celulares finalizarem
+// partidas da mesma noite quase juntos, cada um acrescenta a sua e nenhuma partida se perde.
+// Sem internet (ou se a transação falhar), cai no jeito antigo: grava o total do aparelho.
+async function nightStatsGravarSeguro(pid, dateKey, localStats, delta) {
+  if (appMode !== 'firebase' || !db || !pid || pid === 'local') { seasonRegistrarNoite(pid, dateKey, localStats); return; }
+  try {
+    const ref = db.collection('peladas').doc(pid).collection('data').doc('night_stats');
+    const final = await db.runTransaction(async (tx) => {
+      const snap = await tx.get(ref);
+      const cur = snap.exists ? (snap.data() || {}).data : null;
+      let novo;
+      if (cur && cur.dateKey === dateKey && cur.stats) {
+        novo = JSON.parse(JSON.stringify(cur.stats));
+        Object.keys(delta || {}).forEach(id => {
+          const d = delta[id], n = novo[id] || (novo[id] = { games: 0, wins: 0, draws: 0, losses: 0, goals: 0 });
+          n.games += d.games; n.wins += d.wins; n.draws += d.draws; n.losses += d.losses; n.goals += d.goals;
+        });
+      } else {
+        novo = localStats; // primeira partida desta noite na nuvem
+      }
+      tx.set(ref, { data: { dateKey, stats: novo }, updatedAt: new Date().toISOString() });
+      return novo;
+    });
+    try { localStorage.setItem('night_stats_' + pid + '_' + dateKey, JSON.stringify(final)); } catch (e) {}
+    await seasonRegistrarNoite(pid, dateKey, final);
+    try { if (typeof renderRanking === 'function' && document.querySelector('#page-ranking.active')) renderRanking(); } catch (e) {}
+  } catch (e) {
+    console.warn('Transação da noite falhou, gravando o total do aparelho:', e);
+    fbSaveNightStats(pid, dateKey, localStats);
+    seasonRegistrarNoite(pid, dateKey, localStats);
+  }
+}
+
 async function fbSaveNightStats(peladaId, dateKey, stats) {
   if (appMode !== 'firebase' || !db) return;
   try {
