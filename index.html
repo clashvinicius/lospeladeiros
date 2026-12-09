@@ -5239,6 +5239,16 @@ function getLocalDateKey(d) {
   return `${y}-${m}-${day}`;
 }
 
+// 🌙 A "noite" do jogo vale pelo dia em que ela COMEÇOU. Uma partida finalizada de madrugada (antes das 6h)
+// ainda pertence à noite do dia anterior — assim o jogo que passa da meia-noite não vira uma "noite nova"
+// (que apagaria a Última Noite e dividiria o registro da temporada em duas datas).
+const NOITE_VIRADA_HORA = 6;
+function getNoiteKey(d) {
+  const x = new Date(d || Date.now());
+  x.setHours(x.getHours() - NOITE_VIRADA_HORA);
+  return getLocalDateKey(x);
+}
+
 // Mantém apenas o registro mais recente por pelada (usado pelo ranking "Última Noite"):
 // compara as datas EMBUTIDAS NAS PRÓPRIAS CHAVES entre si (a maior delas vence) e remove
 // todas as outras. NÃO compara contra a data de hoje — isso é de propósito: se "hoje" não
@@ -11368,7 +11378,7 @@ function renderMatchTabs() {
       const lineIds = matchState.arrivedPlayers.filter(id => allPl2.find(x=>x.id===id)?.position !== 'Goleiro');
 
       const getNightStats = (id) => {
-        const todayKey = 'night_stats_' + (getActivePeladaId()||'local') + '_' + getLocalDateKey();
+        const todayKey = 'night_stats_' + (getActivePeladaId()||'local') + '_' + getNoiteKey();
         const ns = JSON.parse(localStorage.getItem(todayKey) || '{}');
         return ns[id] || null;
       };
@@ -12727,7 +12737,7 @@ function endMatch() {
   // sido marcado errado e a partida finalizada por engano.
   try {
     const pidSnap = getActivePeladaId();
-    const nightKeySnap = 'night_stats_' + (pidSnap || 'local') + '_' + getLocalDateKey();
+    const nightKeySnap = 'night_stats_' + (pidSnap || 'local') + '_' + getNoiteKey();
     lastFinalizedMatchSnapshot = {
       pid: pidSnap,
       matchState: JSON.parse(JSON.stringify(matchState)),
@@ -12752,7 +12762,7 @@ function endMatch() {
   try {
     const pid = getActivePeladaId();
     const snapKey = 'rank_snapshot_' + (pid || 'default');
-    const today = getLocalDateKey();
+    const today = getNoiteKey();
     const rankingNow = getRanking(typeof rankingPeriod !== 'undefined' ? rankingPeriod : 'all');
     // Carrega o snapshot já salvo (estava faltando essa linha, causando "snap is not defined")
     let snap = {};
@@ -12816,7 +12826,7 @@ function endMatch() {
   // qualquer chave night_stats_* de uma data anterior desta pelada é descartada
   // (a purga roda DEPOIS de salvar a chave de hoje, nunca antes — assim nunca existe
   // um momento em que a única chave reste apagada sem um substituto já gravado).
-  const todayKey = 'night_stats_' + (getActivePeladaId()||'local') + '_' + getLocalDateKey();
+  const todayKey = 'night_stats_' + (getActivePeladaId()||'local') + '_' + getNoiteKey();
   let nightStats = JSON.parse(localStorage.getItem(todayKey) || '{}');
 
   const allMatchPlayers = [...matchState.homePlayers, ...matchState.awayPlayers];
@@ -12834,8 +12844,8 @@ function endMatch() {
   });
   localStorage.setItem(todayKey, JSON.stringify(nightStats));
   purgeOldNightStats(getActivePeladaId() || 'local');
-  fbSaveNightStats(getActivePeladaId() || 'local', getLocalDateKey(), nightStats);
-  seasonRegistrarNoite(getActivePeladaId() || 'local', getLocalDateKey(), nightStats); // 🏆 Fases da Temporada (dado bruto da noite)
+  fbSaveNightStats(getActivePeladaId() || 'local', getNoiteKey(), nightStats);
+  seasonRegistrarNoite(getActivePeladaId() || 'local', getNoiteKey(), nightStats); // 🏆 Fases da Temporada (dado bruto da noite)
   // ── FIM STATS DA NOITE ─────────────────────────────────────
 
   // Atualizar stats (AQUI ACONTECE A MÁGICA DA INATIVIDADE)
@@ -13232,9 +13242,9 @@ function undoLastMatch() {
       if (snap.nightStatsKey) {
         localStorage.setItem(snap.nightStatsKey, JSON.stringify(snap.nightStats || {}));
         if (typeof fbSaveNightStats === 'function' && pid) {
-          fbSaveNightStats(pid, getLocalDateKey(), snap.nightStats || {});
+          fbSaveNightStats(pid, String(snap.nightStatsKey).slice(-10), snap.nightStats || {});
         }
-        seasonRegistrarNoite(pid || 'local', getLocalDateKey(), snap.nightStats || {}); // mantém o registro da temporada igual ao da noite
+        seasonRegistrarNoite(pid || 'local', String(snap.nightStatsKey).slice(-10), snap.nightStats || {}); // mantém o registro da temporada igual ao da noite
       }
 
       tieLoserChoice = snap.tieLoserChoice || null;
@@ -13732,7 +13742,7 @@ document.addEventListener('click', function(e) {
 function clearNightRanking() {
   if (!confirm('Zerar o ranking da Última Noite?\n\nIsso apaga os dados da partida mais recente registrada. Novas partidas vão iniciar um registro novo.')) return;
   const pid = getActivePeladaId() || 'local';
-  const todayKey = 'night_stats_' + pid + '_' + getLocalDateKey();
+  const todayKey = 'night_stats_' + pid + '_' + getNoiteKey();
   localStorage.removeItem(todayKey);
   // Segurança: remove também a variante de data UTC, caso tenha sido gravada
   // por uma versão anterior do app perto da virada do dia (bug já corrigido).
@@ -15925,7 +15935,7 @@ function saveRankSnapshot(ranking, position) {
   // position: 'linha' or 'goleiro'
   const pid = getActivePeladaId() || 'default';
   const key = getRankSnapshotKey(pid);
-  const today = getLocalDateKey();
+  const today = getNoiteKey();
   // Carrega o snapshot salvo (estava faltando essa linha, causando "snap is not defined")
   let snap = {};
   try { snap = JSON.parse(localStorage.getItem(key) || '{}'); } catch(e) {}
@@ -15945,7 +15955,7 @@ function getRankChange(playerId, currentPos, position) {
   let snap = {};
   try { snap = JSON.parse(localStorage.getItem(key) || '{}'); } catch(e) {}
   const posSnaps = snap[position] || {};
-  const today = getLocalDateKey();
+  const today = getNoiteKey();
   const preKey = today + '_pre';
   let lastDate = null;
   let prevPos = null;
