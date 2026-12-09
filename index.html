@@ -3045,6 +3045,7 @@ function dsCriarDesafio() {
         </div>
       </div>
       <div style="padding:16px;display:flex;flex-direction:column;gap:10px;">
+        <div id="backup-status" style="font-size:12px;line-height:1.5;color:var(--text3);">Último backup: verificando…</div>
         <div style="font-size:12px;color:var(--text3);line-height:1.5;">
           Um backup automático roda toda semana, às 23h, no dia que você escolher abaixo. Você também pode fazer um agora mesmo, ou ver/restaurar backups salvos.
         </div>
@@ -23421,7 +23422,7 @@ document.addEventListener('DOMContentLoaded', () => {
     return ano + '-S' + semanaDoAno;
   }
 
-  const _BACKUP_PART_MAX = 500000; // caracteres por parte (bem abaixo do limite de 1MB)
+  const _BACKUP_PART_MAX = 350000; // caracteres por parte (folga p/ acentos e emojis, que ocupam mais bytes; limite do Firestore = 1MB)
   function _backupDividir(arr) {
     const partes = []; let atual = [], tam = 2;
     arr.forEach(item => {
@@ -23438,8 +23439,22 @@ document.addEventListener('DOMContentLoaded', () => {
     const velhas = await ref.collection('parts').get();
     for (const d of velhas.docs) await d.ref.delete();
     let n = 0;
-    for (const p of _backupDividir(players)) { await ref.collection('parts').doc('p' + String(n++).padStart(3, '0')).set({ kind: 'players', data: p }); }
-    for (const m of _backupDividir(matches)) { await ref.collection('parts').doc('p' + String(n++).padStart(3, '0')).set({ kind: 'matches', data: m }); }
+    // Item que sozinho passa do limite (ex.: uma foto enorme) é cortado em pedaços de texto e remontado na leitura —
+    // assim NADA fica de fora do backup (nem foto) e nenhum documento passa de 1MB.
+    const gravar = async (kind, arr) => {
+      const normais = [];
+      for (const it of arr) {
+        const txt = JSON.stringify(it);
+        if (txt.length <= _BACKUP_PART_MAX * 0.8) { normais.push(it); continue; }
+        const id = kind + '-' + (it && it.id ? it.id : n) + '-' + n, total = Math.ceil(txt.length / 400000);
+        for (let i = 0; i < total; i++) {
+          await ref.collection('parts').doc('p' + String(n++).padStart(3, '0')).set({ kind, frag: id, i, total, text: txt.slice(i * 400000, (i + 1) * 400000) });
+        }
+      }
+      for (const lote of _backupDividir(normais)) { await ref.collection('parts').doc('p' + String(n++).padStart(3, '0')).set({ kind, data: lote }); }
+    };
+    await gravar('players', players);
+    await gravar('matches', matches);
     // documento principal por último: só aparece na lista se as partes foram todas gravadas
     await ref.set({ label, createdAt: new Date().toISOString(), format: 'parts', parts: n, playerCount: players.length, matchCount: matches.length });
   }
@@ -23451,9 +23466,14 @@ document.addEventListener('DOMContentLoaded', () => {
     if (d.format !== 'parts') return { players: d.players || [], matches: d.matches || [] }; // backup antigo (documento único)
     const snap = await ref.collection('parts').get();
     const players = [], matches = [];
+    const frags = {};
     snap.docs.sort((a, b) => a.id.localeCompare(b.id)).forEach(x => {
       const v = x.data();
+      if (v.frag) { (frags[v.frag] = frags[v.frag] || { kind: v.kind, partes: [] }).partes[v.i] = v.text; return; }
       (v.kind === 'players' ? players : matches).push(...(v.data || []));
+    });
+    Object.keys(frags).forEach(k => {
+      const f = frags[k]; try { (f.kind === 'players' ? players : matches).push(JSON.parse(f.partes.join(''))); } catch (e) { console.warn('Backup: pedaço corrompido em ' + k, e); }
     });
     return { players, matches };
   }
@@ -23479,10 +23499,12 @@ document.addEventListener('DOMContentLoaded', () => {
       // (subcoleção "parts"), e o documento principal só guarda o resumo.
       await _salvarBackupEmPartes(pid, label, JSON.parse(JSON.stringify(players)), JSON.parse(JSON.stringify(matches)));
       localStorage.setItem(_backupKey(), label);
+      try { localStorage.setItem(_backupKey() + '_status', JSON.stringify({ ok: true, label, quando: new Date().toISOString(), jogadores: players.length, partidas: matches.length })); } catch (e) {}
       console.log('💾 Backup automático criado com sucesso:', label, '—', players.length, 'jogadores,', matches.length, 'partidas.');
       return true;
     } catch (e) {
       console.warn('Erro ao criar backup automático:', e);
+      try { localStorage.setItem(_backupKey() + '_status', JSON.stringify({ ok: false, label, quando: new Date().toISOString(), erro: String((e && e.message) || e).slice(0, 160) })); } catch (e2) {}
       return false;
     }
   }
@@ -24024,13 +24046,24 @@ async function backupDiaSalvar(v) {
   if (typeof db !== 'undefined' && db && pid) { try { await db.collection('peladas').doc(pid).collection('data').doc('backup_cfg').set({ dia: n, updatedAt: new Date().toISOString() }); } catch (e) {} }
   if (typeof showMoveConfirmToast === 'function') showMoveConfirmToast('✅ Backup automático: toda ' + PRESENCA_DIAS_SEMANA[n] + ' às 23h');
 }
+function backupStatusPreencher() {
+  const el = document.getElementById('backup-status'); if (!el) return;
+  let st = null;
+  try { st = JSON.parse(localStorage.getItem('pelada_' + (getActivePeladaId() || 'default') + '_last_backup_iso_week_status') || 'null'); } catch (e) {}
+  if (!st) { el.innerHTML = '🕘 Ainda não rodou neste aparelho. Toque em "Fazer Backup Agora" para criar um.'; return; }
+  const q = new Date(st.quando).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
+  el.innerHTML = st.ok
+    ? `<span style="color:#34d399;">✅ Último backup: ${q}</span> · ${st.jogadores} jogadores, ${st.partidas} partidas`
+    : `<span style="color:#f87171;">⚠️ O último backup falhou (${q}).</span> ${seasonEsc(st.erro || '')} Toque em "Fazer Backup Agora" para tentar de novo.`;
+}
 function backupDiaPreencher() {
+  backupStatusPreencher();
   const sel = document.getElementById('backup-dia-sel'); if (!sel) return;
   const atual = backupDiaGet();
   sel.innerHTML = PRESENCA_DIAS_SEMANA.map((d, k) => `<option value="${k}" ${k === atual ? 'selected' : ''}>${d.charAt(0).toUpperCase() + d.slice(1)}</option>`).join('');
   backupDiaCarregarNuvem().then(() => { sel.value = String(backupDiaGet()); }).catch(() => {});
 }
-setInterval(() => { const sel = document.getElementById('backup-dia-sel'); if (sel && sel.offsetParent !== null && !sel.dataset.pronto) { sel.dataset.pronto = '1'; backupDiaPreencher(); } }, 1500);
+setInterval(() => { const sel = document.getElementById('backup-dia-sel'); if (sel && sel.offsetParent !== null) { if (!sel.dataset.pronto) { sel.dataset.pronto = '1'; backupDiaPreencher(); } else backupStatusPreencher(); } }, 1500);
 
 // ===== 🚀 Iniciar Temporada =====
 function openIniciarTemporada() {
