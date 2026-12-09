@@ -14006,15 +14006,13 @@ function seasonLigaIcone(nome) {
 }
 
 // Liga REAL (a mesma que o app mostra no ranking e nos perfis) que o jogador tinha no INÍCIO de uma noite.
-// Retorna o índice em cfg.ligas (ou -1). Se o jogador tem estatística manual (statsOverride), o app mostra a liga
-// dessa estatística (não soma as partidas novas), então usamos ela como está. Sem estatística manual, tira da soma
-// de hoje as noites registradas desta data em diante.
+// Retorna o índice em cfg.ligas (ou -1). Os totais do jogador (statsOverride ou contadores) são atualizados a cada
+// partida finalizada, então a liga de hoje já inclui as noites registradas; para saber a liga no início da noite,
+// tiramos do total de hoje as partidas daquela noite e das seguintes.
 function seasonLigaRealAntesNoite(pl, n, noites, cfg) {
   const ov = pl.statsOverride;
   let w = ov ? ov.wins : (pl.wins || 0), e = ov ? ov.draws : (pl.draws || 0), m = ov ? ov.matches : (pl.matches || 0);
-  if (!ov) {
-    noites.forEach(x => { if (x.data >= n.data && x.jogadores[pl.id]) { const y = x.jogadores[pl.id]; w -= y.v; e -= y.e; m -= (y.v + y.e + (y.d || 0)); } });
-  }
+  noites.forEach(x => { if (x.data >= n.data && x.jogadores[pl.id]) { const y = x.jogadores[pl.id]; w -= y.v; e -= y.e; m -= (y.v + y.e + (y.d || 0)); } });
   w = Math.max(0, w); e = Math.max(0, e); m = Math.max(0, m);
   const tier = getPlayerTier({ wins: w, draws: e, matches: m }, null);
   return cfg.ligas.findIndex(l => String(l.nome).toUpperCase() === tier.label);
