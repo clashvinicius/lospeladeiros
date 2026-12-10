@@ -4482,14 +4482,14 @@ function waitingActionsAction(action) {
   }
 
   if (action === 'teamA') {
-    if (matchState.homePlayers.length >= 6) { showAlert('Atenção', '⚠️ O Time A já está completo com 6 jogadores!'); return; }
+    if (matchState.homePlayers.length >= matchMaxPorTime()) { showAlert('Atenção', '⚠️ O Time A já está completo com ' + matchMaxPorTime() + ' jogadores!'); return; }
     if (isGk && matchState.homePlayers.some(id => { const p2=getPlayers().find(x=>x.id===id); return p2&&p2.position==='Goleiro'; })) {
       showAlert('Atenção', '⚠️ O Time A já tem um goleiro!'); return;
     }
     if (!matchState.homePlayers) matchState.homePlayers = [];
     matchState.homePlayers.push(playerId);
   } else if (action === 'teamB') {
-    if (matchState.awayPlayers.length >= 6) { showAlert('Atenção', '⚠️ O Time B já está completo com 6 jogadores!'); return; }
+    if (matchState.awayPlayers.length >= matchMaxPorTime()) { showAlert('Atenção', '⚠️ O Time B já está completo com ' + matchMaxPorTime() + ' jogadores!'); return; }
     if (isGk && matchState.awayPlayers.some(id => { const p2=getPlayers().find(x=>x.id===id); return p2&&p2.position==='Goleiro'; })) {
       showAlert('Atenção', '⚠️ O Time B já tem um goleiro!'); return;
     }
@@ -7548,6 +7548,15 @@ function loadSettings() {
   // Adicionamos o "linhaPorTime: 5" aqui no final dos padrões!
   return s ? JSON.parse(s) : { timerMode: 'progressive', durationMinutes: 10, whistleOn: true, linhaPorTime: 5 };
 }
+// Máximo de jogadores por time = jogadores de linha configurados + 1 goleiro
+// (há duas telas que mexem nisso: Configurações → linhaPorTime e Ajustes da partida → fieldPlayers;
+//  agora as duas se mantêm iguais e, se um dia divergirem, vale linhaPorTime)
+function linhaPorTimeAtual() {
+  const a = (typeof appSettings !== 'undefined' && appSettings) || {};
+  const n = parseInt(a.linhaPorTime || a.fieldPlayers || 5, 10);
+  return isNaN(n) ? 5 : n;
+}
+function matchMaxPorTime() { return linhaPorTimeAtual() + 1; }
 function saveSettingsData(cfg) { localStorage.setItem(SETTINGS_KEY, JSON.stringify(cfg)); }
 
 let appSettings = loadSettings();
@@ -8317,6 +8326,7 @@ function saveSettings() {
   const selectLinha = document.getElementById('cfg-linha-por-time');
   if (selectLinha) {
     appSettings.linhaPorTime = parseInt(selectLinha.value, 10);
+    appSettings.fieldPlayers = appSettings.linhaPorTime; // mantém a outra tela igual
   }
 
   saveSettingsData(appSettings);
@@ -11188,7 +11198,7 @@ function openMatchGroupSettings() {
   if (nameEl) nameEl.textContent = pelada ? pelada.name : 'Configuração';
 
   // 🟢 CORREÇÃO: Buscar sempre da memória persistente (appSettings)
-  document.getElementById('mqs-field-players').value = appSettings.fieldPlayers || pelada?.fieldPlayers || 5;
+  document.getElementById('mqs-field-players').value = (appSettings.linhaPorTime || appSettings.fieldPlayers || pelada?.fieldPlayers || 5);
   document.getElementById('mqs-goal-limit').value    = appSettings.goalLimit    || pelada?.goalLimit    || 0;
   const gkSel = document.getElementById('mqs-gk-per-team');
   if (gkSel) gkSel.value = (appSettings.gkPerTeam !== undefined ? appSettings.gkPerTeam : 1).toString();
@@ -11268,6 +11278,7 @@ function saveMatchSettings() {
   appSettings.timerMode        = mqsMode;
   appSettings.durationMinutes  = mqsDuration;
   appSettings.fieldPlayers     = parseInt(document.getElementById('mqs-field-players').value) || 5;
+  appSettings.linhaPorTime     = appSettings.fieldPlayers; // mantém Configurações igual
   appSettings.goalLimit        = parseInt(document.getElementById('mqs-goal-limit').value)    || 0;
   const gkSel = document.getElementById('mqs-gk-per-team');
   appSettings.gkPerTeam        = gkSel ? parseInt(gkSel.value) : 1;
@@ -11518,7 +11529,7 @@ function renderMatchTabs() {
       proxEl.innerHTML = `<div class="empty"><div class="empty-icon">⏳</div><div class="empty-title">Sem próximos times</div></div>`;
     } else {
       const allPWait = getPlayers();
-      const lpt = (typeof appSettings !== 'undefined' && appSettings.fieldPlayers) || 5;
+      const lpt = linhaPorTimeAtual();
       const teamNames = ['PRÓXIMO TIME', 'SEGUNDO TIME (RÉ)', 'TERCEIRO TIME (TRI)', 'QUARTO TIME (QUADRA)', 'QUINTO TIME (QUINTA)'];
 
       // ── Separa GKs e Linhas respeitando a ordem salva em waitingPlayers ──
@@ -12632,7 +12643,7 @@ function executeDraw(mode) {
   const allP = getPlayers();
 
   // 1. LER A NOVA CONFIGURAÇÃO (Se não achar, usa 5 de linha e 1 goleiro como padrão)
-  const linhaPorTime   = appSettings.fieldPlayers || appSettings.linhaPorTime || 5;
+  const linhaPorTime   = linhaPorTimeAtual();
   const gkPorTime      = appSettings.gkPerTeam !== undefined ? appSettings.gkPerTeam : 1;
   const limiteLinhaTotal = linhaPorTime * 2;
   const limiteGkTotal    = gkPorTime * 2;
@@ -12975,7 +12986,7 @@ function endMatch() {
   let newWaitGks   = [...waitGks,   ...loserGks];
 
   function pullNextTeam() {
-    const linhaAlvo = appSettings.fieldPlayers || appSettings.linhaPorTime || 5;
+    const linhaAlvo = linhaPorTimeAtual();
 
     // Como o "Finalizar Sorteio" já REORDENA a fila de espera pra que cada
     // fatia de "linhaAlvo" jogadores seja um time equilibrado (posição +
@@ -13009,7 +13020,7 @@ function endMatch() {
   }
 
   // 🟢 COMPLETAR TIME QUE FICOU COM VAGA(S) ABERTA(S)
-  const linhaPorTimeAlvo = appSettings.linhaPorTime || 5;
+  const linhaPorTimeAlvo = linhaPorTimeAtual();
   ['home', 'away'].forEach(slot => {
     const teamArr = slot === 'home' ? matchState.homePlayers : matchState.awayPlayers;
     const teamFieldCount = teamArr.filter(id => allP.find(x=>x.id===id)?.position==='Linha').length;
@@ -18812,7 +18823,7 @@ function openWaitingMenu(id) {
 
 function _renderWaitingPositions() {
   const allPl  = getPlayers();
-  const lpt    = (typeof appSettings !== 'undefined' && appSettings.fieldPlayers) || 5;
+  const lpt    = linhaPorTimeAtual();
 
   // Separa GKs e Linhas na ordem atual
   const allWIds  = matchState.waitingPlayers;
@@ -19481,8 +19492,8 @@ function arrivalAction(action) {
 
   // 🛡️ TRAVA 2 e 3: Limites de Tamanho do Time e de Goleiros
   if (action === 'teamA') {
-    if (matchState.homePlayers.length >= 6) {
-      showAlert('Atenção', '⚠️ O Time A já está completo com 6 jogadores!');
+    if (matchState.homePlayers.length >= matchMaxPorTime()) {
+      showAlert('Atenção', '⚠️ O Time A já está completo com ' + matchMaxPorTime() + ' jogadores!');
       return;
     }
     if (isGk) {
@@ -19496,8 +19507,8 @@ function arrivalAction(action) {
       }
     }
   } else if (action === 'teamB') {
-    if (matchState.awayPlayers.length >= 6) {
-      showAlert('Atenção', '⚠️ O Time B já está completo com 6 jogadores!');
+    if (matchState.awayPlayers.length >= matchMaxPorTime()) {
+      showAlert('Atenção', '⚠️ O Time B já está completo com ' + matchMaxPorTime() + ' jogadores!');
       return;
     }
     if (isGk) {
