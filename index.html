@@ -609,6 +609,10 @@ select option { background:var(--card2); color:var(--text); }
 ::-webkit-scrollbar-thumb { background:rgba(255,255,255,0.12); border-radius:3px; }
 
 /* ── AVATAR UPLOAD ── */
+/* ⚡ Modo desempenho: sem desfoque de fundo e sem animações decorativas infinitas (pesam no celular). Spinners de carregamento continuam. */
+html.perf-lite *, html.perf-lite *::before, html.perf-lite *::after { -webkit-backdrop-filter:none !important; backdrop-filter:none !important; }
+html.perf-lite *:not([style*="animation"]):not(.spinner):not(.loading-spinner), html.perf-lite *:not([style*="animation"])::before, html.perf-lite *:not([style*="animation"])::after { animation-iteration-count:1 !important; }
+.player-card2 { content-visibility:auto; contain-intrinsic-size:auto 150px; }
 .avatar-upload-area { width:72px; height:72px; border-radius:16px; border:2px dashed var(--border); display:flex; align-items:center; justify-content:center; cursor:pointer; overflow:hidden; flex-shrink:0; background:var(--card3); }
 .avatar-upload-area img { width:100%; height:100%; object-fit:cover; }
 
@@ -3036,6 +3040,17 @@ function dsCriarDesafio() {
       </div>
     </div>
 
+    <div class="admin-only" style="background:var(--card);border:1px solid var(--border);border-radius:16px;overflow:hidden;">
+      <div style="padding:14px 16px;display:flex;align-items:center;gap:10px;">
+        <span style="font-size:20px;">⚡</span>
+        <div style="flex:1;">
+          <div style="font-weight:700;font-size:15px;">Modo desempenho</div>
+          <div style="font-size:12px;color:var(--text3);line-height:1.4;">Deixa as telas mais fluidas: tira o desfoque de fundo e as animações que ficam piscando sem parar.</div>
+        </div>
+        <button id="perf-lite-btn" onclick="perfLiteAlternar()" style="padding:8px 14px;border-radius:20px;border:1px solid var(--border);background:var(--card2);color:var(--text);font-weight:800;font-size:12px;">…</button>
+      </div>
+    </div>
+
     <div class="admin-only" style="background:rgba(251,191,36,0.06);border:1px solid rgba(251,191,36,0.35);border-radius:16px;overflow:hidden;">
       <div style="padding:14px 16px;border-bottom:1px solid rgba(251,191,36,0.2);display:flex;align-items:center;gap:10px;">
         <span style="font-size:20px;">🛟</span>
@@ -5409,7 +5424,9 @@ function getMatches() {
   const pid = getActivePeladaId();
   const key = pid ? MATCHES_KEY_FOR(pid) : 'peladeiros_matches';
   const s = localStorage.getItem(key);
-  return s ? JSON.parse(s) : [];
+  const lista = s ? JSON.parse(s) : [];
+  _cachedMatches = lista; // guarda em memória: antes cada chamada relia e re-decodificava TODAS as partidas (45 jogadores x N partidas)
+  return lista;
 }
 function saveMatches(matches) {
   _cachedMatches = matches;
@@ -21478,7 +21495,6 @@ function showMoveConfirmToast(msg) {
 </script>
 
 <!-- ===== NOTIFICAÇÕES PUSH (Firebase Cloud Messaging) ===== -->
-<script src="https://www.gstatic.com/firebasejs/10.12.0/firebase-messaging-compat.js"></script>
 <script>
 // ⚠️ CHAVE VAPID: gere em Firebase Console > Configurações do Projeto > Cloud Messaging
 // > "Certificados push da Web" > Gerar par de chaves. Cole a chave pública aqui.
@@ -24488,6 +24504,104 @@ async function salvarIniciarTemporada() {
   // atalho para testes / suporte
   window.__liveGuardInfo = function () { return { dev: DEV, rev: matchState._rev | 0, sujo: sujo, fila: fila.length }; };
   window.__liveGuardSnap = function (motivo) { var p = pid(); if (p) guardar(p, pacote(p, clone(matchState), motivo || 'Manual'), true); };
+})();
+</script>
+
+<!-- ===== DESEMPENHO: miniaturas das fotos nas telas (a foto original nunca é alterada) ===== -->
+<script>
+(function () {
+  'use strict';
+  if (window.__thumbs) return; window.__thumbs = true;
+  var MIN_LEN = 12000;          // só mexe em fotos embutidas "grandes" (>~9 KB)
+  var LADO = 256;               // miniatura 256px: nítida até ~128px na tela
+  var cache = new Map();        // chave da foto -> miniatura pronta (data URL)
+  var espera = new Map();       // chave -> imagens aguardando a miniatura
+  var fila = [], gerando = false;
+
+  function chave(src) {         // identifica a foto sem comparar o texto inteiro
+    var n = src.length, h = n;
+    for (var i = 0; i < n; i += 997) h = (h * 31 + src.charCodeAt(i)) | 0;
+    return n + ':' + h + ':' + src.slice(-24);
+  }
+  function ignorar(img) {
+    if (img.id || img.hasAttribute('data-full')) return true;
+    return !!(img.closest && img.closest('.avatar-upload-area, [id*="crop"], [id*="Crop"], [id*="upload"], [id*="preview"]'));
+  }
+  function gerar() {
+    if (gerando || !fila.length) return;
+    gerando = true;
+    var it = fila.shift();
+    var im = new Image();
+    im.onload = function () {
+      try {
+        var w = im.naturalWidth, h = im.naturalHeight;
+        if (Math.max(w, h) <= LADO + 40) { cache.set(it.k, it.src); }
+        else {
+          var s = LADO / Math.min(w, h), cw = Math.round(w * s), ch = Math.round(h * s);
+          var c = document.createElement('canvas'); c.width = cw; c.height = ch;
+          c.getContext('2d').drawImage(im, 0, 0, cw, ch);
+          var t = c.toDataURL('image/jpeg', 0.82);
+          cache.set(it.k, t.length < it.src.length ? t : it.src);
+        }
+      } catch (e) { cache.set(it.k, it.src); }
+      var lst = espera.get(it.k) || []; espera.delete(it.k);
+      var t2 = cache.get(it.k);
+      lst.forEach(function (r) { var el = r.deref ? r.deref() : r; if (el && el.isConnected && t2 !== it.src && el.src === it.src) el.src = t2; });
+      gerando = false; setTimeout(gerar, 25);
+    };
+    im.onerror = function () { cache.set(it.k, it.src); gerando = false; setTimeout(gerar, 25); };
+    im.src = it.src;
+  }
+  function enfileirar(k, src) {
+    if (fila.some(function (f) { return f.k === k; })) return;
+    fila.push({ k: k, src: src });
+    if (window.requestIdleCallback) requestIdleCallback(gerar, { timeout: 800 }); else setTimeout(gerar, 50);
+  }
+  function tratar(img) {
+    var src = img.getAttribute('src');
+    if (!src || src.length < MIN_LEN || src.slice(0, 11) !== 'data:image/' || ignorar(img)) return;
+    var k = chave(src), t = cache.get(k);
+    if (t) { if (t !== src) img.src = t; return; }
+    var l = espera.get(k); if (!l) { l = []; espera.set(k, l); }
+    l.push(window.WeakRef ? new WeakRef(img) : img);
+    enfileirar(k, src);
+  }
+  function varrer(no) {
+    if (no.nodeType !== 1) return;
+    if (no.tagName === 'IMG') { tratar(no); return; }
+    var imgs = no.querySelectorAll ? no.querySelectorAll('img[src^="data:image/"]') : [];
+    for (var i = 0; i < imgs.length; i++) tratar(imgs[i]);
+  }
+  new MutationObserver(function (recs) {
+    for (var i = 0; i < recs.length; i++) {
+      var a = recs[i].addedNodes;
+      for (var j = 0; j < a.length; j++) varrer(a[j]);
+    }
+  }).observe(document.documentElement, { childList: true, subtree: true });
+
+  // prepara as miniaturas dos jogadores em segundo plano (assim a primeira abertura das telas já é leve)
+  function preparar() {
+    try {
+      (getPlayers() || []).forEach(function (p) {
+        var s = p && p.avatar;
+        if (typeof s === 'string' && s.length >= MIN_LEN && s.slice(0, 11) === 'data:image/') {
+          var k = chave(s); if (!cache.has(k)) enfileirar(k, s);
+        }
+      });
+    } catch (e) {}
+  }
+  setTimeout(preparar, 4000);
+  setInterval(preparar, 60000);
+  window.__thumbsInfo = function () { return { prontas: cache.size, fila: fila.length }; };
+})();
+</script>
+
+<script>
+(function(){
+  function ligado(){ try { return localStorage.getItem('perf_lite') !== '0'; } catch(e){ return true; } }
+  function aplicar(){ document.documentElement.classList.toggle('perf-lite', ligado()); var b=document.getElementById('perf-lite-btn'); if(b){ b.textContent = ligado() ? 'LIGADO' : 'DESLIGADO'; b.style.background = ligado() ? 'rgba(0,200,83,0.2)' : 'var(--card2)'; b.style.color = ligado() ? '#34d399' : 'var(--text)'; } }
+  window.perfLiteAlternar = function(){ try { localStorage.setItem('perf_lite', ligado() ? '0' : '1'); } catch(e){} aplicar(); };
+  aplicar(); setInterval(function(){ var b=document.getElementById('perf-lite-btn'); if(b && b.dataset.ok!==String(ligado())){ b.dataset.ok=String(ligado()); aplicar(); } }, 1500);
 })();
 </script>
 </body>
