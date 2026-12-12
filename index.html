@@ -3036,6 +3036,20 @@ function dsCriarDesafio() {
       </div>
     </div>
 
+    <div class="admin-only" style="background:rgba(251,191,36,0.06);border:1px solid rgba(251,191,36,0.35);border-radius:16px;overflow:hidden;">
+      <div style="padding:14px 16px;border-bottom:1px solid rgba(251,191,36,0.2);display:flex;align-items:center;gap:10px;">
+        <span style="font-size:20px;">🛟</span>
+        <div>
+          <div style="font-weight:700;font-size:15px;color:#fbbf24;">Recuperar a Noite</div>
+          <div style="font-size:12px;color:var(--text3);">Chegada, times, placar e gols de hoje</div>
+        </div>
+      </div>
+      <div style="padding:16px;display:flex;flex-direction:column;gap:10px;">
+        <div style="font-size:12px;color:var(--text3);line-height:1.5;">O app salva a noite em versões enquanto você joga. Se algum celular desatualizado apagar ou bagunçar a noite, aqui você volta para uma versão anterior.</div>
+        <button class="btn btn-block" style="background:rgba(251,191,36,0.15);border:1px solid rgba(251,191,36,0.4);color:#fbbf24;" onclick="liveAbrirRecuperacao()">🛟 Ver versões salvas da noite</button>
+      </div>
+    </div>
+
     <div class="admin-only" style="background:rgba(0,200,83,0.06);border:1px solid rgba(0,200,83,0.3);border-radius:16px;overflow:hidden;">
       <div style="padding:14px 16px;border-bottom:1px solid rgba(0,200,83,0.2);display:flex;align-items:center;gap:10px;">
         <span style="font-size:20px;">💾</span>
@@ -3992,6 +4006,7 @@ function checkRestartSeasonInput() {
 <div class="overlay overlay-top" id="overlay-season-profile" onclick="if(event.target===this)closeOverlay('season-profile')"><div class="modal" id="season-profile-body"></div></div>
 <div class="overlay overlay-top" id="overlay-rk-criterios" onclick="if(event.target===this)closeOverlay('rk-criterios')"><div class="modal" id="rk-criterios-body"></div></div>
 <div class="overlay overlay-top" id="overlay-transfer-link" onclick="if(event.target===this)closeOverlay('transfer-link')"><div class="modal" id="transfer-link-body"></div></div>
+<div class="overlay overlay-top" id="overlay-recuperar" onclick="if(event.target===this)closeOverlay('recuperar')"><div class="modal" id="recuperar-body"></div></div>
 <div class="overlay overlay-top" id="overlay-iniciar-temp" onclick="if(event.target===this)closeOverlay('iniciar-temp')"><div class="modal" id="iniciar-temp-body"></div></div>
 <div class="overlay overlay-top" id="overlay-presenca-info" onclick="if(event.target===this)closeOverlay('presenca-info')"><div class="modal" id="presenca-info-body"></div></div>
 <div class="overlay overlay-top" id="overlay-fim-temp" onclick="if(event.target===this)closeOverlay('fim-temp')"><div class="modal" id="fim-temp-body"></div></div>
@@ -18499,7 +18514,8 @@ async function syncToCloud() {
       // nunca mais num único documento que pode estourar o limite de 1 MB do Firestore.
       await fbSavePlayers(pid, cleanPlayers);
       await db.collection('peladas').doc(pid).collection('data').doc('matches').set({ data: cleanMatches });
-      await db.collection('peladas').doc(pid).collection('data').doc('live_state').set(cleanLiveState);
+      if (typeof liveGravarSeguro === 'function') await liveGravarSeguro(true);
+      else await db.collection('peladas').doc(pid).collection('data').doc('live_state').set(cleanLiveState);
     }
     
     if (btn) { 
@@ -24153,6 +24169,326 @@ async function salvarIniciarTemporada() {
   if (typeof renderTemporada === 'function') { try { renderTemporada(); } catch (e) {} }
   showMoveConfirmToast('✅ ' + nome + ' iniciada');
 }
+</script>
+
+<!-- ===== PROTEÇÃO DA NOITE AO VIVO: versão (rev) + histórico para recuperar ===== -->
+<script>
+(function () {
+  'use strict';
+  if (window.__liveGuard) return; window.__liveGuard = true;
+
+  // Identificação deste aparelho (para saber quem gravou cada versão da noite)
+  var DEV;
+  try { DEV = localStorage.getItem('live_device_id'); if (!DEV) { DEV = 'd' + Math.random().toString(36).slice(2, 9) + Date.now().toString(36).slice(-4); localStorage.setItem('live_device_id', DEV); } }
+  catch (e) { DEV = 'd' + Math.random().toString(36).slice(2, 9); }
+
+  var HIST_LOCAL_MAX = 30, HIST_CLOUD_MAX = 30, HIST_CLOUD_BYTES = 600000;
+
+  function pid() { try { return getActivePeladaId(); } catch (e) { return null; } }
+  function nuvemOk() { return typeof appMode !== 'undefined' && appMode === 'firebase' && typeof db !== 'undefined' && db; }
+  function liveRef(p) { return db.collection('peladas').doc(p).collection('data').doc('live_state'); }
+  function histRef(p) { return db.collection('peladas').doc(p).collection('data').doc('live_history'); }
+  function clone(o) { return JSON.parse(JSON.stringify(o)); }
+  function avisoToast(msg) { try { showMoveConfirmToast(msg); } catch (e) {} }
+
+  function vazio(m) {
+    return !m || (!(m.arrivedPlayers || []).length && !(m.homePlayers || []).length && !(m.awayPlayers || []).length &&
+      !(m.waitingPlayers || []).length && !(m.events || []).length && !m.homeScore && !m.awayScore);
+  }
+  function assinatura(m) {
+    return [(m.arrivedPlayers || []).join(','), (m.desistedPlayers || []).join(','), (m.homePlayers || []).join(','),
+      (m.awayPlayers || []).join(','), (m.waitingPlayers || []).join(','), m.homeScore | 0, m.awayScore | 0,
+      (m.events || []).length, (m.homeHistory || []).length, (m.awayHistory || []).length].join('|');
+  }
+  function resumo(m) {
+    var gols = (m.events || []).filter(function (e) { return e && e.type === 'goal'; }).length;
+    return { chegaram: (m.arrivedPlayers || []).length, timeA: (m.homePlayers || []).length, timeB: (m.awayPlayers || []).length,
+      espera: (m.waitingPlayers || []).length, placar: (m.homeScore | 0) + ' x ' + (m.awayScore | 0), gols: gols, eventos: (m.events || []).length };
+  }
+  function lerJson(k) { try { return JSON.parse(localStorage.getItem(k) || 'null'); } catch (e) { return null; } }
+  function totalJogos(ns) { var t = 0; if (ns) Object.keys(ns).forEach(function (k) { t += (ns[k] && ns[k].games) | 0; }); return t; }
+  function totalPresenca(d) { return d ? ((d.linha || []).length + (d.goleiro || []).length + (d.espera || []).length) : 0; }
+
+  // Um "pacote" = foto completa da noite (chegada, times, placar, eventos + números da noite + lista de presença)
+  function pacote(p, m, motivo) {
+    var k = ''; try { k = getNoiteKey(); } catch (e) {}
+    var n = lerJson('night_stats_' + p + '_' + k);
+    var pr = null; try { pr = lerJson(PRESENCA_KEY_FOR(p)); } catch (e) {}
+    return { t: Date.now(), by: DEV, motivo: motivo, rev: m._rev | 0, sum: resumo(m), sig: assinatura(m),
+      s: JSON.stringify({ m: m, n: n ? { k: k, v: n } : null, pr: pr }) };
+  }
+
+  // ---------- histórico local (no próprio celular) ----------
+  function lerLocal(p) { var l = lerJson('live_hist_' + p); return Array.isArray(l) ? l : []; }
+  function gravarLocal(p, lista) {
+    var l = lista.slice(0, HIST_LOCAL_MAX);
+    for (;;) {
+      try { localStorage.setItem('live_hist_' + p, JSON.stringify(l)); return; }
+      catch (e) { if (l.length <= 3) return; l = l.slice(0, Math.floor(l.length * 0.7)); }
+    }
+  }
+
+  // ---------- histórico na nuvem (sobrevive a trocar de celular / apagar o app) ----------
+  var fila = [], tNuvem = null;
+  function agendarNuvem(p, rapido) { clearTimeout(tNuvem); tNuvem = setTimeout(function () { flushNuvem(p); }, rapido ? 400 : 12000); }
+  async function flushNuvem(p) {
+    if (!fila.length || !nuvemOk() || !isAdmin) return;
+    var lote = fila.splice(0, fila.length);
+    try {
+      await db.runTransaction(async function (tx) {
+        var s = await tx.get(histRef(p));
+        var atual = s.exists ? (s.data().items || []) : [];
+        var todos = lote.concat(atual), vistos = {};
+        todos = todos.filter(function (i) { var k = i.t + '|' + i.by; if (vistos[k]) return false; vistos[k] = 1; return true; });
+        todos.sort(function (a, b) { return b.t - a.t; });
+        var out = [], bytes = 0;
+        for (var i = 0; i < todos.length && out.length < HIST_CLOUD_MAX; i++) {
+          bytes += (todos[i].s || '').length + 300;
+          if (bytes > HIST_CLOUD_BYTES && out.length >= 3) break;
+          out.push(todos[i]);
+        }
+        tx.set(histRef(p), { items: out, updatedAt: new Date().toISOString() });
+      });
+    } catch (e) { fila = lote.concat(fila); console.warn('Histórico da noite: não consegui salvar na nuvem agora:', e); }
+  }
+
+  function guardar(p, item, forcar) {
+    var l = lerLocal(p);
+    if (!forcar && l[0] && l[0].sig === item.sig && l[0].motivo === item.motivo) return false;
+    l.unshift(item); gravarLocal(p, l);
+    fila.push(item); agendarNuvem(p, !!forcar);
+    return true;
+  }
+
+  // foto automática: no máximo a cada ~20s, sempre da versão mais recente
+  var pend = null, tSnap = null;
+  function agendarSnap(p, m) {
+    if (vazio(m)) return;
+    pend = { p: p, m: clone(m) };
+    if (tSnap) return;
+    tSnap = setTimeout(function () { tSnap = null; if (pend) { guardar(pend.p, pacote(pend.p, pend.m, 'Automático')); pend = null; } }, 20000);
+  }
+  document.addEventListener('visibilitychange', function () {
+    if (document.visibilityState === 'hidden') {
+      if (tSnap) { clearTimeout(tSnap); tSnap = null; if (pend) { guardar(pend.p, pacote(pend.p, pend.m, 'Automático')); pend = null; } }
+      var p = pid(); if (p) flushNuvem(p);
+    } else { conferirNuvem(); }
+  });
+
+  function salvarLocal(p) { try { localStorage.setItem('pelada_live_state_' + p, JSON.stringify(matchState)); } catch (e) {} }
+
+  // ---------- adotar a versão da nuvem neste celular ----------
+  function religarRelogio() {
+    try { clearInterval(timerInterval); } catch (e) {}
+    if (!matchState.running) return;
+    timerInterval = setInterval(function () {
+      var limit = appSettings.durationMinutes * 60;
+      if (appSettings.timerMode === 'regressive') { matchState.seconds--; if (matchState.seconds === 0) { try { playWhistle(); } catch (e) {} } }
+      else { matchState.seconds++; if (limit > 0 && matchState.seconds === limit) { try { playWhistle(); } catch (e) {} } }
+      try { updateTimerDisplay(); } catch (e) {}
+    }, 1000);
+  }
+  function redesenhar() {
+    ['renderJerseys', 'updateTimerDisplay', 'renderMatchTabs'].forEach(function (fn) { try { if (typeof window[fn] === 'function') window[fn](); } catch (e) {} });
+  }
+  function adotar(p, nuvem) {
+    Object.assign(matchState, clone(nuvem));
+    salvarLocal(p);
+    religarRelogio();
+    redesenhar();
+  }
+
+  // ---------- gravação protegida ----------
+  var gravando = false, repetir = false, repetirAny = false, sujo = false, ultimaGravacao = 0;
+  async function gravar(anyUser) {
+    var p = pid();
+    if (!p || !nuvemOk()) return;
+    if (!anyUser && !isAdmin) return;
+    if (gravando) { repetir = true; repetirAny = repetirAny || !!anyUser; return; }
+    gravando = true;
+    try {
+      var res = null;
+      await db.runTransaction(async function (tx) {
+        res = null;
+        var snap = await tx.get(liveRef(p));
+        var nuvem = snap.exists ? snap.data() : null;
+        var cr = nuvem ? (nuvem._rev | 0) : 0, lr = matchState._rev | 0;
+        if (nuvem && cr > lr) { res = { conflito: nuvem }; return; }
+        var est = clone(matchState);
+        est._rev = Math.max(cr, lr) + 1; est._by = DEV; est._at = Date.now();
+        tx.set(liveRef(p), est);
+        res = { ok: est };
+      });
+      if (res && res.ok) {
+        matchState._rev = res.ok._rev; matchState._by = DEV; matchState._at = res.ok._at;
+        ultimaGravacao = Date.now(); sujo = false;
+        salvarLocal(p); agendarSnap(p, matchState);
+      } else if (res && res.conflito) {
+        conflito(p, res.conflito);
+      }
+    } catch (e) { sujo = true; console.warn('Auto-Sync da Partida (protegido) falhou — vou tentar de novo:', e); }
+    finally {
+      gravando = false;
+      if (repetir) { repetir = false; var a = repetirAny; repetirAny = false; gravar(a); }
+    }
+  }
+  setInterval(function () { if (sujo && !gravando) gravar(true); }, 15000);
+  window.addEventListener('online', function () { if (sujo) gravar(true); });
+
+  function conflito(p, nuvem) {
+    if (!vazio(matchState) && assinatura(matchState) !== assinatura(nuvem)) {
+      guardar(p, pacote(p, clone(matchState), 'Este celular estava desatualizado (guardado antes de trocar)'), true);
+    }
+    adotar(p, nuvem);
+    avisoToast('📲 Este celular estava desatualizado. Carreguei a noite mais recente. Se acabou de fazer algo, refaça.');
+    try { if (typeof checkMatchWeekReset === 'function') checkMatchWeekReset(); } catch (e) {}
+  }
+
+  // as funções antigas passam a usar a gravação protegida
+  window.fbSyncLiveState = function () { return gravar(false); };
+  window.fbSyncLiveStateAnyUser = function () { return gravar(true); };
+  window.liveGravarSeguro = function (any) { return gravar(!!any); };
+
+  // ---------- ouvir a nuvem (também no admin) ----------
+  var unsub = null, anexadoPid = null, ultimoAviso = '';
+  function anexar(p) {
+    if (unsub) { try { unsub(); } catch (e) {} unsub = null; }
+    anexadoPid = p;
+    unsub = liveRef(p).onSnapshot(function (doc) {
+      if (doc.metadata && doc.metadata.hasPendingWrites) return;
+      tratar(p, doc.exists ? doc.data() : null);
+    }, function (err) { console.warn('Ouvinte da noite caiu:', err); anexadoPid = null; });
+  }
+  function tratar(p, nuvem) {
+    if (!nuvem || p !== pid() || isViewer) return; // visitantes já têm o ouvinte deles
+    var cr = nuvem._rev | 0, lr = matchState._rev | 0;
+    if (nuvem._by === DEV && cr === lr) return;
+    if (cr > lr) {
+      if (nuvem._by === DEV || gravando) return;
+      adotar(p, nuvem);
+      return;
+    }
+    if (cr < lr && isAdmin && !vazio(matchState) && (Date.now() - (matchState._at || 0)) < 12 * 3600e3 &&
+        assinatura(nuvem) !== assinatura(matchState)) {
+      var chave = assinatura(nuvem);
+      if (chave === ultimoAviso) return;
+      setTimeout(async function () { // confirma direto no servidor antes de assustar alguém
+        try {
+          var s = await liveRef(p).get({ source: 'server' });
+          var n2 = s.exists ? s.data() : null;
+          if (!n2 || (n2._rev | 0) >= (matchState._rev | 0) || assinatura(n2) !== chave) return;
+          ultimoAviso = chave;
+          guardar(p, pacote(p, clone(n2), 'Versão que estava na nuvem (trocada por app antigo?)'), true);
+          guardar(p, pacote(p, clone(matchState), 'Versão protegida deste celular'), true);
+          mostrarBanner();
+        } catch (e) {}
+      }, 4000);
+    }
+  }
+  async function conferirNuvem() {
+    var p = pid(); if (!p || !nuvemOk() || isViewer) return;
+    try { var s = await liveRef(p).get({ source: 'server' }); if (s.exists) tratar(p, s.data()); } catch (e) {}
+  }
+  setInterval(function () {
+    var p = pid();
+    if (!nuvemOk() || !p) return;
+    if (isViewer) { if (unsub) { try { unsub(); } catch (e) {} unsub = null; anexadoPid = null; } return; }
+    if (anexadoPid !== p) anexar(p);
+  }, 2500);
+
+  // ---------- aviso + tela de recuperação ----------
+  function mostrarBanner() {
+    if (!isAdmin) return;
+    var b = document.getElementById('live-aviso');
+    if (!b) {
+      b = document.createElement('div'); b.id = 'live-aviso';
+      b.style.cssText = 'position:fixed;left:10px;right:10px;top:10px;z-index:100000;background:#7f1d1d;border:1px solid #f87171;color:#fff;border-radius:14px;padding:12px 14px;box-shadow:0 8px 30px rgba(0,0,0,.5);font-size:13px;line-height:1.4;';
+      document.body.appendChild(b);
+    }
+    b.innerHTML = '<div style="font-weight:800;margin-bottom:4px;">⚠️ A noite pode ter sido sobrescrita</div>' +
+      '<div style="margin-bottom:10px;">Um aparelho com o app antigo gravou por cima. As duas versões ficaram guardadas — você pode recuperar.</div>' +
+      '<div style="display:flex;gap:8px;"><button style="flex:1;padding:10px;border-radius:10px;border:0;background:#fff;color:#7f1d1d;font-weight:800;" onclick="liveAbrirRecuperacao()">Ver versões salvas</button>' +
+      '<button style="padding:10px 14px;border-radius:10px;border:1px solid rgba(255,255,255,.4);background:transparent;color:#fff;" onclick="document.getElementById(\'live-aviso\').remove()">Fechar</button></div>';
+  }
+
+  async function carregarLista(p) {
+    var lista = lerLocal(p).slice();
+    try { if (nuvemOk()) { var s = await histRef(p).get(); if (s.exists) lista = lista.concat(s.data().items || []); } } catch (e) {}
+    var v = {};
+    lista = lista.filter(function (i) { var k = i.t + '|' + i.by; if (v[k]) return false; v[k] = 1; return true; });
+    lista.sort(function (a, b) { return b.t - a.t; });
+    return lista;
+  }
+  function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
+
+  window.liveAbrirRecuperacao = async function () {
+    var ban = document.getElementById('live-aviso'); if (ban) ban.remove();
+    var p = pid(); var body = document.getElementById('recuperar-body'); if (!p || !body) return;
+    body.innerHTML = '<div style="padding:18px;font-size:14px;color:var(--text3);">Carregando versões salvas…</div>';
+    openOverlay('recuperar');
+    var lista = await carregarLista(p);
+    window.__liveLista = lista;
+    var h = '<div style="padding:16px 16px 6px;"><div style="font-family:\'Bebas Neue\',sans-serif;font-size:24px;letter-spacing:1px;">🛟 Recuperar a noite</div>' +
+      '<div style="font-size:12px;color:var(--text3);line-height:1.5;margin-top:4px;">Versões salvas da noite (chegada, times, placar e gols). Escolha uma e toque em <b>Restaurar</b>. Nada é apagado: antes de restaurar, a versão de agora também fica guardada.</div></div>';
+    if (!lista.length) h += '<div style="padding:18px;font-size:14px;color:var(--text3);">Ainda não há versões salvas.</div>';
+    h += '<div style="padding:8px 12px 4px;max-height:60vh;overflow-y:auto;">';
+    lista.forEach(function (i, idx) {
+      var d = new Date(i.t), hora = d.toLocaleDateString('pt-BR', { weekday: 'short', day: '2-digit', month: '2-digit' }) + ' ' + d.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
+      var r = i.sum || {};
+      h += '<div style="background:var(--card2);border:1px solid var(--border);border-radius:12px;padding:10px 12px;margin-bottom:8px;">' +
+        '<div style="display:flex;justify-content:space-between;gap:8px;font-size:13px;font-weight:700;"><span>🕒 ' + esc(hora) + '</span><span style="color:var(--text3);font-weight:500;font-size:11px;">' + esc(i.motivo) + '</span></div>' +
+        '<div style="font-size:12px;color:var(--text2);margin:6px 0 8px;line-height:1.5;">👥 ' + esc(r.chegaram) + ' chegaram · Time A ' + esc(r.timeA) + ' / Time B ' + esc(r.timeB) + ' · espera ' + esc(r.espera) + '<br>⚽ placar ' + esc(r.placar) + ' · ' + esc(r.gols) + (r.gols == 1 ? ' gol' : ' gols') + ' · ' + esc(r.eventos) + (r.eventos == 1 ? ' evento' : ' eventos') + '</div>' +
+        '<button class="btn btn-block" style="background:rgba(0,200,83,0.15);border:1px solid rgba(0,200,83,0.4);color:#34d399;" onclick="liveRestaurar(' + idx + ')">↩️ Restaurar esta versão</button></div>';
+    });
+    h += '</div><div style="padding:8px 16px 16px;"><button class="btn btn-block" style="background:rgba(255,255,255,0.06);border:1px solid var(--border);color:var(--text);" onclick="closeOverlay(\'recuperar\')">Fechar</button></div>';
+    body.innerHTML = h;
+  };
+
+  window.liveRestaurar = async function (idx) {
+    var item = (window.__liveLista || [])[idx], p = pid();
+    if (!item || !p || !isAdmin) return;
+    if (!confirm('Restaurar a versão de ' + new Date(item.t).toLocaleString('pt-BR') + '?\n\nA noite atual será substituída por ela (a atual fica guardada na lista, caso precise voltar).')) return;
+    var obj; try { obj = JSON.parse(item.s); } catch (e) { alert('Esta versão está corrompida.'); return; }
+    guardar(p, pacote(p, clone(matchState), 'Antes de restaurar'), true);
+    var cr = 0;
+    try { if (nuvemOk()) { var s = await liveRef(p).get({ source: 'server' }); if (s.exists) cr = s.data()._rev | 0; } } catch (e) {}
+    var nova = clone(obj.m);
+    nova._rev = Math.max(cr, matchState._rev | 0) + 1; nova._by = DEV; nova._at = Date.now(); nova.running = false;
+    try { clearInterval(timerInterval); } catch (e) {}
+    Object.assign(matchState, nova);
+    salvarLocal(p);
+    var okNuvem = true;
+    try { if (nuvemOk()) await liveRef(p).set(clone(matchState)); } catch (e) { okNuvem = false; sujo = true; }
+    ultimaGravacao = Date.now();
+    // números da noite (vitórias/gols): só volta se o da versão tiver MAIS jogos que o atual
+    try {
+      if (obj.n && obj.n.v && obj.n.k === getNoiteKey()) {
+        var atualN = lerJson('night_stats_' + p + '_' + obj.n.k);
+        if (totalJogos(obj.n.v) > totalJogos(atualN)) {
+          localStorage.setItem('night_stats_' + p + '_' + obj.n.k, JSON.stringify(obj.n.v));
+          if (typeof fbSaveNightStats === 'function') fbSaveNightStats(p, obj.n.k, obj.n.v);
+          if (typeof seasonRegistrarNoite === 'function') seasonRegistrarNoite(p, obj.n.k, obj.n.v);
+        }
+      }
+    } catch (e) {}
+    // lista de presença: só volta se a da versão tiver MAIS gente e for da mesma semana
+    try {
+      var prAtual = lerJson(PRESENCA_KEY_FOR(p));
+      if (obj.pr && obj.pr.weekKey === (prAtual && prAtual.weekKey) && totalPresenca(obj.pr) > totalPresenca(prAtual) && typeof fbSavePresenca === 'function') {
+        localStorage.setItem(PRESENCA_KEY_FOR(p), JSON.stringify(obj.pr));
+        await fbSavePresenca(p, obj.pr);
+        if (typeof window.renderPresenca === 'function') window.renderPresenca();
+      }
+    } catch (e) {}
+    redesenhar();
+    closeOverlay('recuperar');
+    avisoToast(okNuvem ? '✅ Noite restaurada!' : '✅ Restaurada neste celular (vou enviar para a nuvem assim que a internet voltar)');
+  };
+
+  // atalho para testes / suporte
+  window.__liveGuardInfo = function () { return { dev: DEV, rev: matchState._rev | 0, sujo: sujo, fila: fila.length }; };
+  window.__liveGuardSnap = function (motivo) { var p = pid(); if (p) guardar(p, pacote(p, clone(matchState), motivo || 'Manual'), true); };
+})();
 </script>
 </body>
 </html>
